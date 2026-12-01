@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Bump the fork package version to 0.5.10. (#2)
+
 - Sync this fork with the upstream release compatible with MoonBit 1.0 RC. (#1)
 
 ### Fixed
