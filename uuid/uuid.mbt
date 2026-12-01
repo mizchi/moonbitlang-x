@@ -38,18 +38,16 @@
 ///
 /// ```moonbit check
 /// test {
-///   let _u = @uuid.from_hex("9558cfadb48547c70f9adf1f75cdef29").as_version(
-///     @uuid.V4,
-///   )
+///   let _u = @uuid.from_hex("9558cfadb48547c70f9adf1f75cdef29").as_version(V4)
 /// }
 /// ```
 ///
+#derive(Eq, Compare, Hash)
 struct UUID {
   // XXX: replace with an 128-bit data structure when there is one
-  // use the derived hash
   hi : Int64
   lo : Int64
-} derive(Eq, Compare)
+}
 
 ///|
 /// Constructs a UUID with the given big-endian bytes.
@@ -71,17 +69,17 @@ pub fn from_bytes(bytes : Bytes) -> UUID raise Error {
   } nobreak {
     rv
   }
-  { hi, lo }
+  { hi, lo, }
 }
 
 ///|
 /// The UUID as a 16-byte string.
 pub fn UUID::to_bytes(self : UUID) -> Bytes {
   let result = FixedArray::make(16, b'\x00')
-  for i = 0; i < 8; i = i + 1 {
+  for i in 0..<8 {
     result[i] = (self.hi.reinterpret_as_uint64() >> ((7 - i) * 8)).to_byte()
   }
-  for i = 8; i < 16; i = i + 1 {
+  for i in 8..<16 {
     result[i] = (self.lo.reinterpret_as_uint64() >> ((15 - i) * 8)).to_byte()
   }
   // move the result ownnership to Bytes
@@ -92,7 +90,7 @@ pub fn UUID::to_bytes(self : UUID) -> Bytes {
 test "bytes" {
   let buf = Bytes::from_array(
     [201, 130, 251, 104, 223, 80, 76, 161, 145, 248, 186, 162, 4, 9, 229, 185].map(
-      Int::to_byte,
+      Int32::to_byte,
     ),
   )
   inspect(
@@ -101,12 +99,24 @@ test "bytes" {
       #|b"\xc9\x82\xfbh\xdfPL\xa1\x91\xf8\xba\xa2\x04\x09\xe5\xb9"
     ),
   )
-  assert_true((try? from_bytes(Bytes::new(15))) is Err(_))
-  assert_true((try? from_bytes(Bytes::new(17))) is Err(_))
+  assert_true(
+    try from_bytes(Bytes::make(15, b'\x00')) catch {
+      _ => true
+    } noraise {
+      _ => false
+    },
+  )
+  assert_true(
+    try from_bytes(Bytes::make(17, b'\x00')) catch {
+      _ => true
+    } noraise {
+      _ => false
+    },
+  )
 }
 
 ///|
-fn hex_char_to_int64(c : Int) -> Int64 raise Error {
+fn hex_char_to_int64(c : Int32) -> Int64 raise Error {
   let d = if '0'.to_int() <= c && c <= '9'.to_int() {
     c - '0'
   } else if 'a'.to_int() <= c && c <= 'f'.to_int() {
@@ -157,30 +167,37 @@ pub fn from_hex(hex : String) -> UUID raise Error {
     (lo, i)
   }
   if i == hex.length() {
-    { hi, lo }
+    { hi, lo, }
   } else {
     fail("badly formed hexadecimal UUID string")
   }
 }
 
 ///|
-let hex_table : Array[Int] = "0123456789abcdef".to_array().map(c => c.to_int())
+#cfg(not(target="js"))
+let hex_table : Array[Int32] = "0123456789abcdef"
+  .to_array()
+  .map(c => c.to_int())
 
 ///|
-let dash : Int = '-'.to_int()
+#cfg(not(target="js"))
+let dash : Int32 = '-'.to_int()
 
 ///|
-let segments : ReadOnlyArray[Int] = [8, 4, 4, 0, 4, 12]
+#cfg(not(target="js"))
+let segments : ReadOnlyArray[Int32] = [8, 4, 4, 0, 4, 12]
 
 // XXX: use sum() instead; weird `moon fmt`
 
 ///|
-let size : Int = (
+#cfg(not(target="js"))
+let size : Int32 = (
     segments.fold((acc, x) => acc + x, init=0) + segments.length() - 2
   ) *
   2
 
 ///|
+#cfg(not(target="js"))
 pub fn UUID::to_string(self : UUID) -> String {
   // This is a manually-composed UTF-16 string
   let rv = FixedArray::make(size, b'\x00')
@@ -198,12 +215,87 @@ pub fn UUID::to_string(self : UUID) -> String {
       rv[i - 1] = dash.to_byte()
       continue v, i - 2, i - 2, d - 1
     } else {
-      break Bytes::from_array(Array::from_fixed_array(rv)).to_unchecked_string()
+      // `rv` is already the UTF-16 byte buffer we want. Reinterpret in
+      // place instead of going through Array::from_fixed_array +
+      // Bytes::from_array, which together account for ~58% of self
+      // time on a uuid round-trip benchmark.
+      break rv.unsafe_reinterpret_as_bytes().to_unchecked_string()
     }
   }
 }
 
 ///|
-pub impl Show for UUID with output(self : UUID, logger : &Logger) -> Unit {
+#cfg(target="js")
+pub fn UUID::to_string(self : UUID) -> String {
+  let hi = self.hi
+    .reinterpret_as_uint64()
+    .to_string(radix=16)
+    .pad_start(16, '0')
+  let lo = self.lo
+    .reinterpret_as_uint64()
+    .to_string(radix=16)
+    .pad_start(16, '0')
+  "\{hi[:8]}-\{hi[8:12]}-\{hi[12:16]}-\{lo[:4]}-\{lo[4:]}"
+}
+
+///|
+pub impl Show for UUID with fn output(self : UUID, logger : &Logger) -> Unit {
   logger.write_string(self.to_string())
 }
+
+///|
+pub impl Debug for UUID with fn to_repr(self : UUID) -> Repr {
+  Repr::ctor("UUID", [(None, Repr::string(self.to_string()))])
+}
+
+///|
+/// Converts a uuid to its JSON representation as a string.
+pub impl ToJson for UUID with fn to_json(self : UUID) -> Json {
+  Json::string(self.to_string())
+}
+
+///|
+/// Creates a UUID from its JSON representation.
+pub impl FromJson for UUID with fn from_json(json, path) {
+  guard json is String(s) else {
+    raise JsonDecodeError(
+      (path, "UUID::from_json: expected string representation"),
+    )
+  }
+  try from_hex(s) catch {
+    _ =>
+      raise JsonDecodeError(
+        (path, "UUID::from_json: invalid uuid string - \{s}"),
+      )
+  } noraise {
+    uuid => uuid
+  }
+}
+
+///|
+#deprecated
+pub extend UUID with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend UUID with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+
+///|
+#deprecated
+pub extend UUID with Show::{output}
+
+///|
+#deprecated
+pub extend UUID with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend UUID with ToJson::{to_json}
+
+///|
+#deprecated
+pub extend UUID with FromJson::{from_json}
+
+///|
+#deprecated
+pub extend UUID with Hash::{hash_combine}

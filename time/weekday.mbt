@@ -13,6 +13,7 @@
 // limitations under the License.
 
 ///|
+#derive(Eq, Debug)
 pub(all) enum Weekday {
   Monday
   Tuesday
@@ -21,10 +22,10 @@ pub(all) enum Weekday {
   Friday
   Saturday
   Sunday
-} derive(Eq, Debug)
+}
 
 ///|
-pub impl Show for Weekday with output(self : Weekday, logger : &Logger) -> Unit {
+pub impl Show for Weekday with fn output(self : Weekday, logger : &Logger) -> Unit {
   match self {
     Monday => logger.write_string("Monday")
     Tuesday => logger.write_string("Tuesday")
@@ -37,7 +38,7 @@ pub impl Show for Weekday with output(self : Weekday, logger : &Logger) -> Unit 
 }
 
 ///|
-fn Weekday::new(week_day : Int) -> Weekday? {
+fn Weekday::new(week_day : Int32) -> Weekday? {
   match week_day {
     1 => Some(Monday)
     2 => Some(Tuesday)
@@ -51,7 +52,7 @@ fn Weekday::new(week_day : Int) -> Weekday? {
 }
 
 ///|
-fn Weekday::value(self : Weekday) -> Int {
+fn Weekday::value(self : Weekday) -> Int32 {
   match self {
     Monday => 1
     Tuesday => 2
@@ -102,3 +103,15 @@ test "show" {
     ),
   )
 }
+
+///|
+#deprecated
+pub extend Weekday with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend Weekday with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend Weekday with Show::{to_string, output}

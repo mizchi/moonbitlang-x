@@ -15,10 +15,8 @@
 ///|
 #callsite(autofill(loc))
 fn test_parse(input : String, loc~ : SourceLoc) -> Json raise Error {
-  let v = try? @json5.parse(input)
-  match v {
-    Ok(v) => v
-    Err(err) => fail("Parse failed, \{loc}, \{err}")
+  @json5.parse(input) catch {
+    err => fail("Parse failed, \{loc}, \{err}")
   }
 }
 
@@ -27,25 +25,25 @@ fn test_parse(input : String, loc~ : SourceLoc) -> Json raise Error {
 ///|
 test "parses empty objects" {
   let json = test_parse("{}")
-  @debug.assert_eq(json, Json::object(Map::of([])))
+  @debug.assert_eq(json, Json::object(Map([])))
 }
 
 ///|
 test "parses double string property names" {
   let json = test_parse("{\"a\":1}")
-  @debug.assert_eq(json, Json::object(Map::of([("a", Json::number(1.0))])))
+  @debug.assert_eq(json, Json::object(Map([("a", Json::number(1.0))])))
 }
 
 ///|
 test "parses single string property names" {
   let json = test_parse("{a:1}")
-  @debug.assert_eq(json, Json::object(Map::of([("a", Json::number(1.0))])))
+  @debug.assert_eq(json, Json::object(Map([("a", Json::number(1.0))])))
 }
 
 ///|
 test "parses unquoted property names" {
   let json = test_parse("{a:1}")
-  @debug.assert_eq(json, Json::object(Map::of([("a", Json::number(1.0))])))
+  @debug.assert_eq(json, Json::object(Map([("a", Json::number(1.0))])))
 }
 
 ///|
@@ -54,7 +52,7 @@ test "parses special character property names" {
   @debug.assert_eq(
     json,
     Json::object(
-      Map::of([
+      Map([
         ("$_", Json::number(1.0)),
         ("_$", Json::number(2.0)),
         ("a\u200C", Json::number(3.0)),
@@ -68,7 +66,7 @@ test "parses unicode property names" {
   let json = test_parse("{ùńîċõďë:9}")
   @debug.assert_eq(
     json,
-    Json::object(Map::of([("ùńîċõďë", Json::number(9.0))])),
+    Json::object(Map([("ùńîċõďë", Json::number(9.0))])),
   )
 }
 
@@ -78,7 +76,7 @@ test "parses escaped property names" {
   @debug.assert_eq(
     json,
     Json::object(
-      Map::of([
+      Map([
         ("ab", Json::number(1.0)),
         ("$_", Json::number(2.0)),
         ("_$", Json::number(3.0)),
@@ -90,10 +88,7 @@ test "parses escaped property names" {
 ///|
 test "preserves __proto__ property names" {
   let json = test_parse("{\"__proto__\":1}")
-  @debug.assert_eq(
-    json,
-    Json::object(Map::of([("__proto__", Json::number(1.0))])),
-  )
+  @debug.assert_eq(json, Json::object(Map([("__proto__", Json::number(1.0))])))
 }
 
 ///|
@@ -101,9 +96,7 @@ test "parses multiple properties" {
   let json = test_parse("{abc:1,def:2}")
   @debug.assert_eq(
     json,
-    Json::object(
-      Map::of([("abc", Json::number(1.0)), ("def", Json::number(2.0))]),
-    ),
+    Json::object(Map([("abc", Json::number(1.0)), ("def", Json::number(2.0))])),
   )
 }
 
@@ -112,9 +105,7 @@ test "parses nested objects" {
   let json = test_parse("{a:{b:2}}")
   @debug.assert_eq(
     json,
-    Json::object(
-      Map::of([("a", Json::object(Map::of([("b", Json::number(2.0))])))]),
-    ),
+    Json::object(Map([("a", Json::object(Map([("b", Json::number(2.0))])))])),
   )
 }
 //endregion
@@ -274,7 +265,7 @@ test "parses signed and unsigned Infinity" {
 test "parses NaN" {
   let json = test_parse("NaN")
   let ok = match json {
-    Json::Number(n, ..) => n.is_nan()
+    Number(n, ..) => n.is_nan()
     _ => false
   }
   assert_true(ok)
@@ -284,7 +275,7 @@ test "parses NaN" {
 test "parses signed NaN" {
   let json = test_parse("-NaN")
   let ok = match json {
-    Json::Number(n, ..) => n.is_nan()
+    Number(n, ..) => n.is_nan()
     _ => false
   }
   assert_true(ok)
@@ -343,6 +334,17 @@ test "parses escaped characters" {
     Json::string("\u0008\u000C\n\r\t\u000B\u0000\u000F\u01FFa'\""),
   )
 }
+
+///|
+test "escaped line terminators contribute no characters to strings" {
+  for newline in ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"] {
+    for quote in ["'", "\""] {
+      let input = quote + "one\\" + newline + "🌙two" + quote
+      @debug.assert_eq(test_parse(input), Json::string("one🌙two"))
+    }
+  }
+}
+
 // test "parses line and paragraph separators with a warning" {
 //   let json = test_parse("'\u2028\u2029'")!
 //   @debug.assert_eq(json, Json::string("\u2028\u2029"))!
@@ -354,19 +356,28 @@ test "parses escaped characters" {
 ///|
 test "parses single-line comments" {
   let json = test_parse("{//comment\n}")
-  @debug.assert_eq(json, Json::object(Map::of([])))
+  @debug.assert_eq(json, Json::object(Map([])))
 }
 
 ///|
 test "parses single-line comments at end of input" {
   let json = test_parse("{}//comment")
-  @debug.assert_eq(json, Json::object(Map::of([])))
+  @debug.assert_eq(json, Json::object(Map([])))
 }
 
 ///|
 test "parses multi-line comments" {
   let json = test_parse("{/*comment\n** */}")
-  @debug.assert_eq(json, Json::object(Map::of([])))
+  @debug.assert_eq(json, Json::object(Map([])))
+}
+
+///|
+test "parses multi-line comments at value positions" {
+  @test.assert_eq(
+    test_parse("{a:/*c*/1}"),
+    Json::object(Map([("a", Json::number(1.0))])),
+  )
+  @test.assert_eq(test_parse("[/*c*/1]"), Json::array([Json::number(1.0)]))
 }
 //endregion
 
@@ -375,6 +386,6 @@ test "parses multi-line comments" {
 ///|
 test "parses whitespace" {
   let json = test_parse("{\t\u000b\u000c \u00A0\uFEFF\n\r\u2028\u2029\u2003}")
-  @debug.assert_eq(json, Json::object(Map::of([])))
+  @debug.assert_eq(json, Json::object(Map([])))
 }
 //endregion

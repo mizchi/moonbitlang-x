@@ -13,9 +13,15 @@
 // limitations under the License.
 
 ///|
+#derive(Debug)
 pub(all) suberror IOError {
   IOError(String)
-} derive(Debug)
+}
+
+///|
+/// MoonBit byte buffers have signed 32-bit lengths.
+#cfg(any(target="native", target="wasm", target="js"))
+const MAX_FILE_BYTES : Int32 = 0x7fffffff
 
 ///|
 /// Reads the content of a file specified by the given path and returns its
@@ -46,7 +52,7 @@ pub fn read_file_to_bytes(path : String) -> Bytes raise IOError {
 /// - A `String` representing the content of the file.
 pub fn read_file_to_string(
   path : String,
-  encoding? : String = "utf8",
+  encoding~ : String = "utf8",
 ) -> String raise IOError {
   read_file_to_string_internal(path, encoding~)
 }
@@ -76,7 +82,7 @@ pub fn write_bytes_to_file(
 pub fn write_string_to_file(
   path : String,
   content : String,
-  encoding? : String = "utf8",
+  encoding~ : String = "utf8",
 ) -> Unit raise IOError {
   write_string_to_file_internal(path, content, encoding~)
 }
@@ -94,7 +100,7 @@ pub fn path_exists(path : String) -> Bool {
 }
 
 ///|
-/// Reads the contents of a directory and returns an array of filenames.
+/// Reads the contents of a directory and returns a read-only view of filenames.
 ///
 /// # Parameters
 ///
@@ -102,8 +108,9 @@ pub fn path_exists(path : String) -> Bool {
 ///
 /// # Returns
 ///
-/// - An array of strings representing the file name and directory name in the directory.
-pub fn read_dir(path : String) -> Array[String] raise IOError {
+/// - A view of strings representing the file names and directory names in the directory.
+///   Use `to_owned()` to copy the view into a mutable array.
+pub fn read_dir(path : String) -> ArrayView[String] raise IOError {
   read_dir_internal(path)
 }
 
@@ -166,3 +173,7 @@ pub fn remove_dir(path : String) -> Unit raise IOError {
 pub fn remove_file(path : String) -> Unit raise IOError {
   remove_file_internal(path)
 }
+
+///|
+#deprecated
+pub extend IOError with Debug::{to_repr}

@@ -29,7 +29,7 @@
 /// ```moonbit check
 /// test {
 ///   let src = "Hello, World!"
-///   let encoded_bytes = encode(UTF8, src)
+///   let encoded_bytes = @encoding.encode(UTF8, src)
 ///   assert_eq(
 ///     encoded_bytes,
 ///     Bytes::from_array([
@@ -48,10 +48,10 @@ pub fn encode(encoding : Encoding, src : String) -> Bytes {
     }
     _ => ()
   }
-  let new_buf = @buffer.new(size_hint=src.length() * 4)
+  let new_buf = Buffer(capacity=src.length() * 4)
   let write = match encoding {
-    UTF8 => write_utf8_char
-    UTF16BE => write_utf16be_char
+    UTF8 => Buffer::write_char_utf8
+    UTF16BE => Buffer::write_char_utf16be
     _ => abort("unreachable")
   }
   for char in src {
@@ -75,27 +75,23 @@ pub fn encode(encoding : Encoding, src : String) -> Bytes {
 ///
 /// ```moonbit check
 /// test {
-///   let buf = @buffer.new()
+///   let buf = Buffer()
 ///   let text = "Hello, world"
-///   @encoding.encode_to(text, buf, encoding=UTF16)
-///   inspect(buf.to_string(), content="Hello, world")
+///   buf.write_string_utf16le(text)
+///   let decoded = @encoding.decoder(UTF16LE).decode(buf.to_bytes())
+///   inspect(decoded, content="Hello, world")
 /// }
 /// ```
+#deprecated("Use `buffer.write_string_utf8/utf16le/utf16be` instead")
 pub fn encode_to(
   src : String,
   buffer : @buffer.Buffer,
   encoding~ : Encoding,
 ) -> Unit {
   match encoding {
-    UTF8 =>
-      for char in src {
-        write_utf8_char(buffer, char)
-      }
-    UTF16BE =>
-      for char in src {
-        write_utf16be_char(buffer, char)
-      }
-    UTF16 | UTF16LE => buffer.write_string(src)
+    UTF8 => buffer.write_string_utf8(src)
+    UTF16BE => buffer.write_string_utf16be(src)
+    UTF16 | UTF16LE => buffer.write_string_utf16le(src)
   }
 }
 
@@ -105,8 +101,8 @@ pub fn encode_to(
 /// Note that this function incurs allocation overhead
 /// due to the intermediate creation of new buffers.
 pub fn to_utf8_bytes(value : Char) -> Bytes {
-  let buf = @buffer.new(size_hint=4)
-  write_utf8_char(buf, value)
+  let buf = Buffer(capacity=4)
+  buf.write_char_utf8(value)
   buf.to_bytes()
 }
 
@@ -117,6 +113,7 @@ pub fn to_utf8_bytes(value : Char) -> Bytes {
 ///
 /// Note that this function incurs allocation overhead
 /// due to the intermediate creation of new buffers.
+#deprecated("Use `to_utf16le_bytes` instead")
 pub fn to_utf16_bytes(value : Char) -> Bytes {
   to_utf16le_bytes(value)
 }
@@ -127,8 +124,8 @@ pub fn to_utf16_bytes(value : Char) -> Bytes {
 /// Note that this function incurs allocation overhead
 /// due to the intermediate creation of new buffers.
 pub fn to_utf16le_bytes(value : Char) -> Bytes {
-  let buf = @buffer.new(size_hint=4)
-  write_utf16le_char(buf, value)
+  let buf = Buffer(capacity=4)
+  buf.write_char_utf16le(value)
   buf.to_bytes()
 }
 
@@ -138,103 +135,36 @@ pub fn to_utf16le_bytes(value : Char) -> Bytes {
 /// Note that this function incurs allocation overhead
 /// due to the intermediate creation of new buffers.
 pub fn to_utf16be_bytes(value : Char) -> Bytes {
-  let buf = @buffer.new(size_hint=4)
-  write_utf16be_char(buf, value)
+  let buf = Buffer(capacity=4)
+  buf.write_char_utf16be(value)
   buf.to_bytes()
 }
 
 ///|
 /// Write a char into buffer as UTF8.
+#deprecated("Use `buf.write_char_utf8(value)` instead")
 pub fn write_utf8_char(buf : @buffer.Buffer, value : Char) -> Unit {
-  let code = value.to_uint()
-  match code {
-    _..<0x80 => {
-      let b0 = ((code & 0x7F) | 0x00).to_byte()
-      buf.write_byte(b0)
-    }
-    _..<0x0800 => {
-      let b0 = (((code >> 6) & 0x1F) | 0xC0).to_byte()
-      let b1 = ((code & 0x3F) | 0x80).to_byte()
-      buf.write_byte(b0)
-      buf.write_byte(b1)
-    }
-    _..<0x010000 => {
-      let b0 = (((code >> 12) & 0x0F) | 0xE0).to_byte()
-      let b1 = (((code >> 6) & 0x3F) | 0x80).to_byte()
-      let b2 = ((code & 0x3F) | 0x80).to_byte()
-      buf.write_byte(b0)
-      buf.write_byte(b1)
-      buf.write_byte(b2)
-    }
-    _..<0x110000 => {
-      let b0 = (((code >> 18) & 0x07) | 0xF0).to_byte()
-      let b1 = (((code >> 12) & 0x3F) | 0x80).to_byte()
-      let b2 = (((code >> 6) & 0x3F) | 0x80).to_byte()
-      let b3 = ((code & 0x3F) | 0x80).to_byte()
-      buf.write_byte(b0)
-      buf.write_byte(b1)
-      buf.write_byte(b2)
-      buf.write_byte(b3)
-    }
-    _ => abort("Char out of range")
-  }
+  buf.write_char_utf8(value)
 }
 
 ///|
 /// Write a char into buffer as UTF16LE.
 /// Alias for `write_utf16le_char`
+#deprecated("Use `buf.write_char_utf16le(value)` instead")
 pub fn write_utf16_char(buf : @buffer.Buffer, value : Char) -> Unit {
-  write_utf16le_char(buf, value)
+  buf.write_char_utf16le(value)
 }
 
 ///|
 /// Write a char into buffer as UTF16LE.
+#deprecated("Use `buf.write_char_utf16le(value)` instead")
 pub fn write_utf16le_char(buf : @buffer.Buffer, value : Char) -> Unit {
-  let code = value.to_uint()
-  if code < 0x10000 {
-    let b0 = (code & 0xFF).to_byte()
-    let b1 = (code >> 8).to_byte()
-    buf.write_byte(b0)
-    buf.write_byte(b1)
-  } else if code < 0x110000 {
-    let hi = code - 0x10000
-    let lo = (hi >> 10) | 0xD800
-    let hi = (hi & 0x3FF) | 0xDC00
-    let b0 = (lo & 0xFF).to_byte()
-    let b1 = (lo >> 8).to_byte()
-    let b2 = (hi & 0xFF).to_byte()
-    let b3 = (hi >> 8).to_byte()
-    buf.write_byte(b0)
-    buf.write_byte(b1)
-    buf.write_byte(b2)
-    buf.write_byte(b3)
-  } else {
-    abort("Char out of range")
-  }
+  buf.write_char_utf16le(value)
 }
 
 ///|
 /// Write a char into buffer as UTF16BE.
+#deprecated("Use `buf.write_char_utf16be(value)` instead")
 pub fn write_utf16be_char(buf : @buffer.Buffer, value : Char) -> Unit {
-  let code = value.to_uint()
-  if code < 0x10000 {
-    let b0 = (code >> 8).to_byte()
-    let b1 = (code & 0xFF).to_byte()
-    buf.write_byte(b0)
-    buf.write_byte(b1)
-  } else if code < 0x110000 {
-    let hi = code - 0x10000
-    let lo = (hi >> 10) | 0xD800
-    let hi = (hi & 0x3FF) | 0xDC00
-    let b0 = (lo >> 8).to_byte()
-    let b1 = (lo & 0xFF).to_byte()
-    let b2 = (hi >> 8).to_byte()
-    let b3 = (hi & 0xFF).to_byte()
-    buf.write_byte(b0)
-    buf.write_byte(b1)
-    buf.write_byte(b2)
-    buf.write_byte(b3)
-  } else {
-    abort("Char out of range")
-  }
+  buf.write_char_utf16be(value)
 }

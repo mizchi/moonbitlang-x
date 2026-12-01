@@ -17,26 +17,28 @@
 
 ///|
 /// The UUID variant.
+#derive(Debug)
 pub(all) enum Variant {
   ReservedNCS
   RFC4122(Version)
   ReservedMicrosoft
   ReservedFuture
-} derive(Debug)
+}
 
 ///|
 /// The UUID version number.
 ///
 /// This is only used when the variant is `RFC4122`.
 ///
+#derive(Debug)
 pub(all) enum Version {
   V1
   V2
   V3
   V4
   V5
-  Unknown(Int)
-} derive(Debug)
+  Unknown(Int32)
+}
 
 ///|
 fn Version::from_int64(int : Int64) -> Version {
@@ -95,15 +97,15 @@ pub fn UUID::version(self : UUID) -> Version? {
 ///|
 /// Converts this UUID to RFC-4122 with the given version number.
 pub fn UUID::as_version(self : UUID, version : Version) -> UUID {
-  let { hi, lo } = self
+  let { hi, lo, } = self
   // Set the variant to RFC 4122.
   let lo = (lo & (0xc000L << 48).lnot()) | (0x8000L << 48)
   let hi = (
     // Set the version number.
       hi & 0xf000L.lnot()
     ) |
-    (version.to_int64() << 12)
-  { hi, lo }
+    ((version.to_int64() & 0xfL) << 12)
+  { hi, lo, }
 }
 
 ///|
@@ -153,3 +155,11 @@ test "show" {
     ),
   )
 }
+
+///|
+#deprecated
+pub extend Variant with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend Version with Debug::{to_repr}

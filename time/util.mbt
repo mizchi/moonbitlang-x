@@ -13,9 +13,9 @@
 // limitations under the License.
 
 ///|
-fn add_prefix_zero(s : String, len : Int) -> String {
-  let buf = StringBuilder::new(size_hint=len)
-  for i = s.length(); i < len; i = i + 1 {
+fn add_prefix_zero(s : String, len : Int32) -> String {
+  let buf = StringBuilder(capacity=len)
+  for _ in s.length()..<len {
     buf.write_char('0')
   }
   buf.write_string(s)
@@ -71,10 +71,10 @@ test "remove_suffix_zero && format_nanos" {
 }
 
 ///|
-fn add_suffix_zero(s : String, len : Int) -> String {
-  let buf = StringBuilder::new(size_hint=len)
-  buf.write_string(s)
-  for i = s.length(); i < len; i = i + 1 {
+fn add_suffix_zero(s : StringView, len : Int32) -> String {
+  let buf = StringBuilder(capacity=len)
+  buf.write_stringview(s)
+  for _ in s.length()..<len {
     buf.write_char('0')
   }
   buf.to_string()
@@ -89,69 +89,6 @@ test "add_suffix_zero" {
 }
 
 ///|
-/// FIXME: use split method of String
-fn split(s : String, delimiter : Char) -> Array[String] {
-  let spl = []
-  if s.length() == 0 {
-    return spl
-  }
-  let buf = StringBuilder::new(size_hint=0)
-  let delimiter_code = Char::to_int(delimiter).to_uint16()
-  for i = 0; i < s.length(); i = i + 1 {
-    let code_unit = s.code_unit_at(i)
-    if code_unit == delimiter_code {
-      spl.push(buf.to_string())
-      buf.reset()
-    } else {
-      buf.write_char(UInt16::unsafe_to_char(code_unit))
-    }
-  }
-  spl.push(buf.to_string())
-  spl
-}
-
-///|
-test "split" {
-  debug_inspect(
-    split("2000-01-01", '-'),
-    content=(
-      #|["2000", "01", "01"]
-    ),
-  )
-  debug_inspect(
-    split("-01-01", '-'),
-    content=(
-      #|["", "01", "01"]
-    ),
-  )
-  debug_inspect(
-    split("12-31", '-'),
-    content=(
-      #|["12", "31"]
-    ),
-  )
-  debug_inspect(
-    split("-01", '-'),
-    content=(
-      #|["", "01"]
-    ),
-  )
-  debug_inspect(
-    split("-", '-'),
-    content=(
-      #|["", ""]
-    ),
-  )
-  debug_inspect(split("", '-'), content="[]")
-  debug_inspect(
-    split("0", '-'),
-    content=(
-      #|["0"]
-    ),
-  )
-}
-
-///|
 fn[T] int_overflow_err() -> T raise Error {
   raise Failure::Failure("Int overflow")
 }
@@ -163,7 +100,7 @@ fn[T] int64_overflow_err() -> T raise Error {
 
 ///|
 /// FIXME: use checked_add method of Int
-fn checked_add_int(x : Int, y : Int) -> Int raise Error {
+fn checked_add_int(x : Int32, y : Int32) -> Int32 raise Error {
   let r = x.to_int64() + y.to_int64()
   if r < @int.MIN_VALUE.to_int64() || r > @int.MAX_VALUE.to_int64() {
     int_overflow_err()
@@ -174,7 +111,7 @@ fn checked_add_int(x : Int, y : Int) -> Int raise Error {
 
 ///|
 /// FIXME: use checked_mul method of Int
-fn checked_mul_int(x : Int, y : Int) -> Int raise Error {
+fn checked_mul_int(x : Int32, y : Int32) -> Int32 raise Error {
   let r = x.to_int64() * y.to_int64()
   if r < @int.MIN_VALUE.to_int64() || r > @int.MAX_VALUE.to_int64() {
     int_overflow_err()
@@ -213,17 +150,46 @@ fn checked_mul_int64(x : Int64, y : Int64) -> Int64 raise Error {
 
 ///|
 test "checked_add_int" {
-  debug_inspect(try? checked_add_int(1, 1), content="Ok(2)")
-  debug_inspect(try? checked_add_int(1, -1), content="Ok(0)")
-  debug_inspect(try? checked_add_int(-1, -1), content="Ok(-2)")
   debug_inspect(
-    try? checked_add_int(@int.MAX_VALUE, 1),
+    try checked_add_int(1, 1) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(2)",
+  )
+  debug_inspect(
+    try checked_add_int(1, -1) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  debug_inspect(
+    try checked_add_int(-1, -1) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(-2)",
+  )
+  debug_inspect(
+    try checked_add_int(@int.MAX_VALUE, 1) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("Int overflow"))
     ),
   )
   debug_inspect(
-    try? checked_add_int(@int.MIN_VALUE, -1),
+    try checked_add_int(@int.MIN_VALUE, -1) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("Int overflow"))
     ),
@@ -232,17 +198,46 @@ test "checked_add_int" {
 
 ///|
 test "checked_mul_int" {
-  debug_inspect(try? checked_mul_int(2, 3), content="Ok(6)")
-  debug_inspect(try? checked_mul_int(2, -3), content="Ok(-6)")
-  debug_inspect(try? checked_mul_int(-2, -3), content="Ok(6)")
   debug_inspect(
-    try? checked_mul_int(@int.MAX_VALUE, 2),
+    try checked_mul_int(2, 3) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(6)",
+  )
+  debug_inspect(
+    try checked_mul_int(2, -3) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(-6)",
+  )
+  debug_inspect(
+    try checked_mul_int(-2, -3) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(6)",
+  )
+  debug_inspect(
+    try checked_mul_int(@int.MAX_VALUE, 2) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("Int overflow"))
     ),
   )
   debug_inspect(
-    try? checked_mul_int(@int.MIN_VALUE, 2),
+    try checked_mul_int(@int.MIN_VALUE, 2) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("Int overflow"))
     ),
@@ -251,17 +246,46 @@ test "checked_mul_int" {
 
 ///|
 test "checked_add_int64" {
-  debug_inspect(try? checked_add_int64(1L, 1L), content="Ok(2)")
-  debug_inspect(try? checked_add_int64(1L, -1L), content="Ok(0)")
-  debug_inspect(try? checked_add_int64(-1L, -1L), content="Ok(-2)")
   debug_inspect(
-    try? checked_add_int64(1L, @int64.MAX_VALUE),
+    try checked_add_int64(1L, 1L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(2)",
+  )
+  debug_inspect(
+    try checked_add_int64(1L, -1L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  debug_inspect(
+    try checked_add_int64(-1L, -1L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(-2)",
+  )
+  debug_inspect(
+    try checked_add_int64(1L, @int64.MAX_VALUE) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("Int64 overflow"))
     ),
   )
   debug_inspect(
-    try? checked_add_int64(-1L, @int64.MIN_VALUE),
+    try checked_add_int64(-1L, @int64.MIN_VALUE) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("Int64 overflow"))
     ),
@@ -270,17 +294,46 @@ test "checked_add_int64" {
 
 ///|
 test "checked_mul_int64" {
-  debug_inspect(try? checked_mul_int64(2L, 3L), content="Ok(6)")
-  debug_inspect(try? checked_mul_int64(2L, -3L), content="Ok(-6)")
-  debug_inspect(try? checked_mul_int64(-2L, -3L), content="Ok(6)")
   debug_inspect(
-    try? checked_mul_int64(@int64.MAX_VALUE, 2L),
+    try checked_mul_int64(2L, 3L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(6)",
+  )
+  debug_inspect(
+    try checked_mul_int64(2L, -3L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(-6)",
+  )
+  debug_inspect(
+    try checked_mul_int64(-2L, -3L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(6)",
+  )
+  debug_inspect(
+    try checked_mul_int64(@int64.MAX_VALUE, 2L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("Int64 overflow"))
     ),
   )
   debug_inspect(
-    try? checked_mul_int64(@int64.MIN_VALUE, 2L),
+    try checked_mul_int64(@int64.MIN_VALUE, 2L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("Int64 overflow"))
     ),
@@ -302,7 +355,7 @@ fn floor(x : Double) -> Double {
 }
 
 ///|
-fn floor_div_int(x : Int, y : Int) -> Int raise Error {
+fn floor_div_int(x : Int32, y : Int32) -> Int32 raise Error {
   if y == 0 {
     raise Failure::Failure("division by zero")
   }
@@ -312,13 +365,52 @@ fn floor_div_int(x : Int, y : Int) -> Int raise Error {
 
 ///|
 test "floor_div_int" {
-  debug_inspect(try? floor_div_int(1, 10), content="Ok(0)")
-  debug_inspect(try? floor_div_int(-1, 10), content="Ok(-1)")
-  debug_inspect(try? floor_div_int(9, 10), content="Ok(0)")
-  debug_inspect(try? floor_div_int(-9, 10), content="Ok(-1)")
-  debug_inspect(try? floor_div_int(0, 10), content="Ok(0)")
   debug_inspect(
-    try? floor_div_int(10, 0),
+    try floor_div_int(1, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  debug_inspect(
+    try floor_div_int(-1, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(-1)",
+  )
+  debug_inspect(
+    try floor_div_int(9, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  debug_inspect(
+    try floor_div_int(-9, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(-1)",
+  )
+  debug_inspect(
+    try floor_div_int(0, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  debug_inspect(
+    try floor_div_int(10, 0) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("division by zero"))
     ),
@@ -336,28 +428,108 @@ fn floor_div_int64(x : Int64, y : Int64) -> Int64 raise Error {
 
 ///|
 test "floor_div_int64" {
-  debug_inspect(try? floor_div_int64(1L, 10L), content="Ok(0)")
-  debug_inspect(try? floor_div_int64(-1L, 10L), content="Ok(-1)")
-  debug_inspect(try? floor_div_int64(9L, 10L), content="Ok(0)")
-  debug_inspect(try? floor_div_int64(-9L, 10L), content="Ok(-1)")
-  debug_inspect(try? floor_div_int64(0L, 10L), content="Ok(0)")
-  assert_true((try? floor_div_int64(10L, 0L)) is Err(_))
+  debug_inspect(
+    try floor_div_int64(1L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  debug_inspect(
+    try floor_div_int64(-1L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(-1)",
+  )
+  debug_inspect(
+    try floor_div_int64(9L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  debug_inspect(
+    try floor_div_int64(-9L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(-1)",
+  )
+  debug_inspect(
+    try floor_div_int64(0L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  assert_true(
+    try floor_div_int64(10L, 0L) catch {
+      _ => true
+    } noraise {
+      _ => false
+    },
+  )
 }
 
 ///|
-fn floor_mod_int(x : Int, y : Int) -> Int raise Error {
+fn floor_mod_int(x : Int32, y : Int32) -> Int32 raise Error {
   x - floor_div_int(x, y) * y
 }
 
 ///|
 test "floor_mod_int" {
-  debug_inspect(try? floor_mod_int(1, 10), content="Ok(1)")
-  debug_inspect(try? floor_mod_int(-1, 10), content="Ok(9)")
-  debug_inspect(try? floor_mod_int(11, 10), content="Ok(1)")
-  debug_inspect(try? floor_mod_int(-11, 10), content="Ok(9)")
-  debug_inspect(try? floor_mod_int(0, 10), content="Ok(0)")
   debug_inspect(
-    try? floor_mod_int(10, 0),
+    try floor_mod_int(1, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(1)",
+  )
+  debug_inspect(
+    try floor_mod_int(-1, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(9)",
+  )
+  debug_inspect(
+    try floor_mod_int(11, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(1)",
+  )
+  debug_inspect(
+    try floor_mod_int(-11, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(9)",
+  )
+  debug_inspect(
+    try floor_mod_int(0, 10) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  debug_inspect(
+    try floor_mod_int(10, 0) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
     content=(
       #|Err(Failure("division by zero"))
     ),
@@ -371,10 +543,51 @@ fn floor_mod_int64(x : Int64, y : Int64) -> Int64 raise Error {
 
 ///|
 test "floor_mod_int64" {
-  debug_inspect(try? floor_mod_int64(1L, 10L), content="Ok(1)")
-  debug_inspect(try? floor_mod_int64(-1L, 10L), content="Ok(9)")
-  debug_inspect(try? floor_mod_int64(11L, 10L), content="Ok(1)")
-  debug_inspect(try? floor_mod_int64(-11L, 10L), content="Ok(9)")
-  debug_inspect(try? floor_mod_int64(0L, 10L), content="Ok(0)")
-  assert_true((try? floor_mod_int64(10L, 0L)) is Err(_))
+  debug_inspect(
+    try floor_mod_int64(1L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(1)",
+  )
+  debug_inspect(
+    try floor_mod_int64(-1L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(9)",
+  )
+  debug_inspect(
+    try floor_mod_int64(11L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(1)",
+  )
+  debug_inspect(
+    try floor_mod_int64(-11L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(9)",
+  )
+  debug_inspect(
+    try floor_mod_int64(0L, 10L) catch {
+      e => Err(e)
+    } noraise {
+      value => Ok(value)
+    },
+    content="Ok(0)",
+  )
+  assert_true(
+    try floor_mod_int64(10L, 0L) catch {
+      _ => true
+    } noraise {
+      _ => false
+    },
+  )
 }

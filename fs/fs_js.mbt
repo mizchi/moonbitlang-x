@@ -13,63 +13,123 @@
 // limitations under the License.
 
 ///|
-extern "js" fn read_file_ffi(path : String) -> Int =
-  #| function(path) {
-  #|   var fs = require('fs');
+#external
+priv type FsStats
+
+///|
+#external
+priv type FsOptions
+
+///|
+#external
+priv type FsBytesResult
+
+///|
+extern "js" fn FsBytesResult::is_ok(self : Self) -> Bool =
+  #| (res) => res.ok
+
+///|
+extern "js" fn FsBytesResult::content(self : Self) -> Bytes =
+  #| (res) => res.content
+
+///|
+extern "js" fn FsBytesResult::error_message(self : Self) -> String =
+  #| (res) => res.content
+
+///|
+#external
+priv type FsStringArrayResult
+
+///|
+extern "js" fn FsStringArrayResult::is_ok(self : Self) -> Bool =
+  #| (res) => res.ok
+
+///|
+extern "js" fn FsStringArrayResult::content(self : Self) -> FixedArray[String] =
+  #| (res) => res.content
+
+///|
+extern "js" fn FsStringArrayResult::error_message(self : Self) -> String =
+  #| (res) => res.content
+
+///|
+#external
+priv type FsBoolResult
+
+///|
+extern "js" fn FsBoolResult::is_ok(self : Self) -> Bool =
+  #| (res) => res.ok
+
+///|
+extern "js" fn FsBoolResult::content(self : Self) -> Bool =
+  #| (res) => res.content
+
+///|
+extern "js" fn FsBoolResult::error_message(self : Self) -> String =
+  #| (res) => res.content
+
+///|
+#external
+priv type FsUnitResult
+
+///|
+extern "js" fn FsUnitResult::is_ok(self : Self) -> Bool =
+  #| (res) => res.ok
+
+///|
+extern "js" fn FsUnitResult::error_message(self : Self) -> String =
+  #| (res) => res.content
+
+///|
+#module("node:fs")
+extern "js" fn read_file_sync(path : String) -> Bytes = "readFileSync"
+
+///|
+extern "js" fn read_file_ffi(
+  read_file : (String) -> Bytes,
+  path : String,
+) -> FsBytesResult =
+  #| function(readFile, path) {
   #|   try {
-  #|     const content = fs.readFileSync(path);
-  #|     globalThis.fileContent = content;
-  #|     return 0;
+  #|     const content = readFile(path);
+  #|     return { ok: true, content };
   #|   } catch (error) {
-  #|     globalThis.errorMessage = error.message;
-  #|     return -1;
+  #|     return { ok: false, content: error.message };
   #|   }
   #| }
 
 ///|
-extern "js" fn write_file_ffi(path : String, content : Bytes) -> Int =
-  #| function(path, content) {
-  #|   var fs = require('fs');
+#module("node:fs")
+extern "js" fn write_file_sync(path : String, content : Bytes) -> Unit = "writeFileSync"
+
+///|
+extern "js" fn write_file_ffi(
+  write_file : (String, Bytes) -> Unit,
+  path : String,
+  content : Bytes,
+) -> FsUnitResult =
+  #| function(writeFile, path, content) {
   #|   try {
-  #|     fs.writeFileSync(path, Buffer.from(content));
-  #|     return 0;
+  #|     writeFile(path, Buffer.from(content));
+  #|     return { ok: true, content: "" };
   #|   } catch (error) {
-  #|     globalThis.errorMessage = error.message;
-  #|     return -1;
+  #|     return { ok: false, content: error.message };
   #|   }
-  #| }
-
-///|
-extern "js" fn get_file_content_ffi() -> Bytes =
-  #| function() {
-  #|   return globalThis.fileContent;
-  #| }
-
-///|
-extern "js" fn get_dir_files_ffi() -> Array[String] =
-  #| function() {
-  #|   return globalThis.files;
-  #| }
-
-///|
-extern "js" fn get_error_message_ffi() -> String =
-  #| function() {
-  #|   return globalThis.errorMessage || '';
   #| }
 
 ///|
 fn read_file_to_bytes_internal(path : String) -> Bytes raise IOError {
-  let res = read_file_ffi(path)
-  if res == -1 {
-    raise IOError(get_error_message_ffi())
+  let res = read_file_ffi(read_file_sync, path)
+  if !res.is_ok() {
+    raise IOError(res.error_message())
   }
-  get_file_content_ffi()
+  res.content()
 }
 
 ///|
 fn read_file_to_string_internal(
   path : String,
-  encoding? : String = "utf8",
+  encoding~ : String = "utf8",
 ) -> String raise IOError {
   guard encoding == "utf8" else {
     raise IOError(
@@ -77,7 +137,7 @@ fn read_file_to_string_internal(
     )
   }
   let bytes = read_file_to_bytes_internal(path)
-  @ffi.utf8_bytes_to_mbt_string(bytes)
+  @utf8.decode_lossy(bytes)
 }
 
 ///|
@@ -85,9 +145,9 @@ fn write_bytes_to_file_internal(
   path : String,
   content : Bytes,
 ) -> Unit raise IOError {
-  let res = write_file_ffi(path, content)
-  if res == -1 {
-    raise IOError(get_error_message_ffi())
+  let res = write_file_ffi(write_file_sync, path, content)
+  if !res.is_ok() {
+    raise IOError(res.error_message())
   }
 }
 
@@ -95,23 +155,20 @@ fn write_bytes_to_file_internal(
 fn write_string_to_file_internal(
   path : String,
   content : String,
-  encoding? : String = "utf8",
+  encoding~ : String = "utf8",
 ) -> Unit raise IOError {
   guard encoding == "utf8" else {
     raise IOError(
       "Unsupported encoding: \{encoding}, only utf8 is supported for now",
     )
   }
-  let bytes = @ffi.mbt_string_to_utf8_bytes(content, false)
+  let bytes = @utf8.encode(content)
   write_bytes_to_file_internal(path, bytes)
 }
 
 ///|
-extern "js" fn path_exists_ffi(path : String) -> Bool =
-  #| function(path) {
-  #|  var fs = require('fs');
-  #|  return fs.existsSync(path);
-  #| }
+#module("node:fs")
+extern "js" fn path_exists_ffi(path : String) -> Bool = "existsSync"
 
 ///|
 pub fn path_exists_internal(path : String) -> Bool {
@@ -119,131 +176,156 @@ pub fn path_exists_internal(path : String) -> Bool {
 }
 
 ///|
-extern "js" fn read_dir_ffi(path : String) -> Int =
-  #| function(path) {
-  #|  var fs = require('fs');
+#module("node:fs")
+extern "js" fn read_dir_sync(path : String) -> FixedArray[String] = "readdirSync"
+
+///|
+extern "js" fn read_dir_ffi(
+  read_dir : (String) -> FixedArray[String],
+  path : String,
+) -> FsStringArrayResult =
+  #| function(readDir, path) {
   #|  try {
-  #|    const files = fs.readdirSync(path);
-  #|    globalThis.files = files;
-  #|    return 0;
+  #|    const files = readDir(path);
+  #|    return { ok: true, content: files };
   #|  } catch (error) {
-  #|    globalThis.errorMessage = error.message;
-  #|    return -1;
+  #|    return { ok: false, content: error.message };
   #|  }
   #| }
 
 ///|
-fn read_dir_internal(path : String) -> Array[String] raise IOError {
-  let res = read_dir_ffi(path)
-  if res == -1 {
-    raise IOError(get_error_message_ffi())
+fn read_dir_internal(path : String) -> ArrayView[String] raise IOError {
+  let res = read_dir_ffi(read_dir_sync, path)
+  if !res.is_ok() {
+    raise IOError(res.error_message())
   }
-  get_dir_files_ffi()
+  res.content()[:]
 }
 
 ///|
-extern "js" fn create_dir_ffi(path : String) -> Int =
-  #| function(path) {
-  #|  var fs = require('fs');
+#module("node:fs")
+extern "js" fn create_dir_sync(path : String, options : FsOptions) -> Unit = "mkdirSync"
+
+///|
+extern "js" fn create_dir_ffi(
+  create_dir : (String, FsOptions) -> Unit,
+  path : String,
+) -> FsUnitResult =
+  #| function(createDir, path) {
   #|  try {
-  #|    fs.mkdirSync(path, { recursive: true });
-  #|    return 0;
+  #|    createDir(path, { recursive: true });
+  #|    return { ok: true, content: "" };
   #|  } catch (error) {
-  #|    globalThis.errorMessage = error.message;
-  #|    return -1;
+  #|    return { ok: false, content: error.message };
   #|  }
   #| }
 
 ///|
 fn create_dir_internal(path : String) -> Unit raise IOError {
-  let res = create_dir_ffi(path)
-  if res == -1 {
-    raise IOError(get_error_message_ffi())
+  let res = create_dir_ffi(create_dir_sync, path)
+  if !res.is_ok() {
+    raise IOError(res.error_message())
   }
 }
 
 ///|
-extern "js" fn is_dir_ffi(path : String) -> Int =
-  #| function(path) {
-  #|  var fs = require('fs');
+#module("node:fs")
+extern "js" fn stat_sync(path : String) -> FsStats = "statSync"
+
+///|
+extern "js" fn is_dir_ffi(
+  stat : (String) -> FsStats,
+  path : String,
+) -> FsBoolResult =
+  #| function(stat, path) {
   #|  try {
-  #|    const stats = fs.statSync(path);
-  #|    return stats.isDirectory() ? 1 : 0;
+  #|    const stats = stat(path);
+  #|    return { ok: true, content: stats.isDirectory() };
   #|  } catch (error) {
-  #|    globalThis.errorMessage = error.message;
-  #|    return -1;
+  #|    return { ok: false, content: error.message };
   #|  }
   #| }
 
 ///|
 fn is_dir_internal(path : String) -> Bool raise IOError {
-  let res = is_dir_ffi(path)
-  if res == -1 {
-    raise IOError(get_error_message_ffi())
+  let res = is_dir_ffi(stat_sync, path)
+  if !res.is_ok() {
+    raise IOError(res.error_message())
   }
-  res == 1
+  res.content()
 }
 
 ///|
-extern "js" fn is_file_ffi(path : String) -> Int =
-  #| function(path) {
-  #|  var fs = require('fs');
+extern "js" fn is_file_ffi(
+  stat : (String) -> FsStats,
+  path : String,
+) -> FsBoolResult =
+  #| function(stat, path) {
   #|  try {
-  #|    const stats = fs.statSync(path);
-  #|    return stats.isFile() ? 1 : 0;
+  #|    const stats = stat(path);
+  #|    return { ok: true, content: stats.isFile() };
   #|  } catch (error) {
-  #|    globalThis.errorMessage = error.message;
-  #|    return -1;
+  #|    return { ok: false, content: error.message };
   #|  }
   #| }
 
 ///|
 fn is_file_internal(path : String) -> Bool raise IOError {
-  let res = is_file_ffi(path)
-  if res == -1 {
-    raise IOError(get_error_message_ffi())
+  let res = is_file_ffi(stat_sync, path)
+  if !res.is_ok() {
+    raise IOError(res.error_message())
   }
-  res == 1
+  res.content()
 }
 
 ///|
-extern "js" fn remove_dir_ffi(path : String) -> Int =
-  #| function(path) {
-  #|  var fs = require('fs');
+#module("node:fs")
+extern "js" fn remove_dir_sync(path : String, options : FsOptions) -> Unit = "rmSync"
+
+///|
+extern "js" fn remove_dir_ffi(
+  remove_dir : (String, FsOptions) -> Unit,
+  path : String,
+) -> FsUnitResult =
+  #| function(removeDir, path) {
   #|  try {
-  #|    fs.rmSync(path, { recursive: true });
-  #|    return 0;
+  #|    removeDir(path, { recursive: true });
+  #|    return { ok: true, content: "" };
   #|  } catch (error) {
-  #|    globalThis.errorMessage = error.message;
-  #|    return -1;
+  #|    return { ok: false, content: error.message };
   #|  }
   #| }
 
 ///|
 fn remove_dir_internal(path : String) -> Unit raise IOError {
-  let res = remove_dir_ffi(path)
-  if res == -1 {
-    raise IOError(get_error_message_ffi())
+  let res = remove_dir_ffi(remove_dir_sync, path)
+  if !res.is_ok() {
+    raise IOError(res.error_message())
   }
 }
 
 ///|
-extern "js" fn remove_file_ffi(path : String) -> Int =
-  #| function(path) {
-  #|  var fs = require('fs');
+#module("node:fs")
+extern "js" fn remove_file_sync(path : String) -> Unit = "unlinkSync"
+
+///|
+extern "js" fn remove_file_ffi(
+  remove_file : (String) -> Unit,
+  path : String,
+) -> FsUnitResult =
+  #| function(removeFile, path) {
   #|  try {
-  #|    fs.unlinkSync(path);
-  #|    return 0;
+  #|    removeFile(path);
+  #|    return { ok: true, content: "" };
   #|  } catch (error) {
-  #|    globalThis.errorMessage = error.message;
-  #|    return -1;
+  #|    return { ok: false, content: error.message };
   #|  }
   #| }
 
 ///|
 fn remove_file_internal(path : String) -> Unit raise IOError {
-  let res = remove_file_ffi(path)
-  if res == -1 {
-    raise IOError(get_error_message_ffi())
+  let res = remove_file_ffi(remove_file_sync, path)
+  if !res.is_ok() {
+    raise IOError(res.error_message())
   }
 }

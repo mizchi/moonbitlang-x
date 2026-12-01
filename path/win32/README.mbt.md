@@ -1,6 +1,6 @@
 # Path Utilities for Windows Systems
 
-This package provides path manipulation utilities specifically designed for Windows systems. It handles paths using backslashes (`\`) as the path separator and supports various Windows path formats including UNC paths, device paths, and volume identifiers.
+This package provides Node-compatible Windows path manipulation utilities. It handles paths using backslashes (`\`) as the output separator and accepts both `/` and `\` as input separators.
 
 ## Overview
 
@@ -22,21 +22,21 @@ Extract the last component of a path or get the directory part:
 ///|
 test "basename and dirname examples" {
   // Get the last component (filename)
-  let path : Path = "C:\\Users\\user"
+  let path : @win32.Path = "C:\\Users\\user"
   inspect(path.basename(), content="user")
-  let path : Path = "project\\src\\main.mbt"
+  let path : @win32.Path = "project\\src\\main.mbt"
   inspect(path.basename(), content="main.mbt")
 
   // Get the directory part
-  let path : Path = "C:\\Users\\user"
+  let path : @win32.Path = "C:\\Users\\user"
   inspect(path.dirname(), content="C:\\Users")
-  let path : Path = "project\\src\\main.mbt"
+  let path : @win32.Path = "project\\src\\main.mbt"
   inspect(path.dirname(), content="project\\src")
 
   // Handle trailing backslashes
-  let path : Path = "C:\\Users\\"
-  inspect(path.basename(), content="")
-  inspect(path.dirname(), content="C:\\Users")
+  let path : @win32.Path = "C:\\Users\\"
+  inspect(path.basename(), content="Users")
+  inspect(path.dirname(), content="C:\\")
 }
 ```
 
@@ -48,16 +48,16 @@ Extract file extensions from paths:
 ///|
 test "extension extraction" {
   // Get file extension including the dot
-  let path : Path = "document.txt"
+  let path : @win32.Path = "document.txt"
   inspect(path.extname(), content=".txt")
-  let path : Path = "archive.tar.gz"
+  let path : @win32.Path = "archive.tar.gz"
   inspect(path.extname(), content=".gz")
-  let path : Path = "project\\main.mbt.md"
+  let path : @win32.Path = "project\\main.mbt.md"
   inspect(path.extname(), content=".md")
   // Files without extensions
-  let path : Path = "README"
+  let path : @win32.Path = "README"
   inspect(path.extname(), content="")
-  let path : Path = "project\\"
+  let path : @win32.Path = "project\\"
   inspect(path.extname(), content="")
 }
 ```
@@ -72,34 +72,34 @@ Windows has various types of absolute paths. The function correctly identifies t
 ///|
 test "absolute path detection" {
   // Standard drive letter paths
-  let path : Path = "C:\\"
+  let path : @win32.Path = "C:\\"
   json_inspect(path.is_absolute(), content=true)
-  let path : Path = "D:\\folder\\file"
+  let path : @win32.Path = "D:\\folder\\file"
   json_inspect(path.is_absolute(), content=true)
   // UNC paths (network shares)
-  let path : Path = "\\\\server\\share\\file"
+  let path : @win32.Path = "\\\\server\\share\\file"
   json_inspect(path.is_absolute(), content=true)
   // Verbatim UNC paths
-  let path : Path = "\\\\?\\UNC\\server\\share\\file"
+  let path : @win32.Path = "\\\\?\\UNC\\server\\share\\file"
   json_inspect(path.is_absolute(), content=true)
   // Verbatim drive letter paths
-  let path : Path = "\\\\?\\C:\\file"
+  let path : @win32.Path = "\\\\?\\C:\\file"
   json_inspect(path.is_absolute(), content=true)
   // Volume GUID paths
-  let path : Path = "\\\\?\\Volume{12345678-1234-1234-1234-1234567890ab}\\file"
+  let path : @win32.Path = "\\\\?\\Volume{12345678-1234-1234-1234-1234567890ab}\\file"
   json_inspect(path.is_absolute(), content=true)
   // Device namespace paths
-  let path : Path = "\\\\.\\COM56"
+  let path : @win32.Path = "\\\\.\\COM56"
   json_inspect(path.is_absolute(), content=true)
   // Verbatim symlink paths
-  let path : Path = "\\\\?\\GLOBALROOT\\file"
+  let path : @win32.Path = "\\\\?\\GLOBALROOT\\file"
   json_inspect(path.is_absolute(), content=true)
   // Relative paths
-  let path : Path = "C:folder\\file" // Drive-relative
+  let path : @win32.Path = "C:folder\\file" // Drive-relative
   json_inspect(path.is_absolute(), content=false)
-  let path : Path = "Users\\user"
+  let path : @win32.Path = "Users\\user"
   json_inspect(path.is_absolute(), content=false)
-  let path : Path = ""
+  let path : @win32.Path = ""
   json_inspect(path.is_absolute(), content=false)
 }
 ```
@@ -114,19 +114,19 @@ Combine path components with proper separator handling:
 ///|
 test "path joining" {
   // Basic joining
-  let path : Path = "Users"
+  let path : @win32.Path = "Users"
   inspect(path.join("user"), content="Users\\user")
-  let path : Path = "project"
+  let path : @win32.Path = "project"
   inspect(path.join("src"), content="project\\src")
   // Handle trailing backslashes
-  let path : Path = "Users\\"
+  let path : @win32.Path = "Users\\"
   inspect(path.join("user"), content="Users\\user")
-  // Absolute paths override
-  let path : Path = "relative"
-  inspect(path.join("\\absolute"), content="\\absolute")
-  let path : Path = "C:\\"
+  // Absolute right-hand paths are joined then normalized
+  let path : @win32.Path = "relative"
+  inspect(path.join("\\absolute"), content="relative\\absolute")
+  let path : @win32.Path = "C:\\"
   inspect(
-    path.join("folder").join("file.txt").to_string(),
+    Show::to_string(path.join("folder").join("file.txt")),
     content="C:\\folder\\file.txt",
   )
 }
@@ -142,14 +142,14 @@ Clean up redundant components and resolve `.` and `..`:
 ///|
 test "path normalization" {
   // Remove redundant components
-  let path : Path = "a\\.\\b\\..\\c\\"
-  inspect(path.normalize(), content="a\\c")
-  let path : Path = "C:\\Users\\..\\Windows"
+  let path : @win32.Path = "a\\.\\b\\..\\c\\"
+  inspect(path.normalize(), content="a\\c\\")
+  let path : @win32.Path = "C:\\Users\\..\\Windows"
   inspect(path.normalize(), content="C:\\Windows")
   // Handle complex cases
-  let path : Path = "\\a\\b\\..\\..\\c\\."
+  let path : @win32.Path = "\\a\\b\\..\\..\\c\\."
   inspect(path.normalize(), content="\\c")
-  let path : Path = "a\\b\\c\\.."
+  let path : @win32.Path = "a\\b\\c\\.."
   inspect(path.normalize(), content="a\\b")
 }
 ```
@@ -163,22 +163,22 @@ Calculate the relative path between two Windows locations:
 test "relative path calculation" {
   // Same directory level
   let base = "C:\\Users\\user_name"
-  let path : Path = "C:\\Users\\user_name\\proj_a"
+  let path : @win32.Path = "C:\\Users\\user_name\\proj_a"
   // inspect(path)
   inspect(path.relative(base~), content="proj_a")
 
   // Go up one level
   let base = "C:\\Users\\user_name\\proj_a"
-  let path : Path = "C:\\Users\\user_name"
+  let path : @win32.Path = "C:\\Users\\user_name"
   inspect(path.relative(base~), content="..")
   // Same path
   let base = "C:\\Users\\user_name"
-  let path : Path = "C:\\Users\\user_name"
+  let path : @win32.Path = "C:\\Users\\user_name"
   inspect(path.relative(base~), content="")
 
   // Sibling directories
   let base = "C:\\Users\\user_name\\proj_a"
-  let path : Path = "C:\\Users\\user_name\\proj_b"
+  let path : @win32.Path = "C:\\Users\\user_name\\proj_b"
   inspect(path.relative(base~), content="..\\proj_b")
 }
 ```
@@ -191,17 +191,17 @@ Convert relative paths to absolute paths and normalize them:
 ///|
 test "path resolution" {
   // Resolve and normalize absolute paths
-  let path : Path = "\\Users\\..\\Windows\\System32"
-  inspect(path.resolve(), content="\\Windows\\System32")
-  let path : Path = "\\a\\b\\c\\..\\..\\.."
-  inspect(path.resolve(), content="\\")
+  let path : @win32.Path = "C:\\Users\\..\\Windows\\System32"
+  inspect(path.resolve(), content="C:\\Windows\\System32")
+  let path : @win32.Path = "C:\\a\\b\\c\\..\\..\\.."
+  inspect(path.resolve(), content="C:\\")
 
   // Note: resolve() with relative paths depends on current working directory
   // and will join with the current directory before normalizing
 }
 ```
 
-```moonbit skip nocheck
+```mbt nocheck
 ///|
 test {
   let path : Path = "a\\b\\..\\c"
@@ -245,7 +245,7 @@ The `is_absolute` function correctly identifies all these formats.
 The package maintains several important properties:
 
 1. **Basename/Dirname relationship**: For most paths, joining dirname and basename gives the original path
-2. **Relative/Join relationship**: `join(from, relative(base=from, to))` equals `normalize(to)`
+2. **Relative/Join relationship**: joining `from` with `relative(base=from, to)` equals `resolve(to)`
 3. **Idempotent normalization**: `normalize(normalize(path))` equals `normalize(path)`
 
 ## Edge Cases
@@ -254,8 +254,8 @@ The implementation handles various Windows-specific edge cases:
 
 - Drive-relative paths (`C:folder`) are treated as relative, not absolute
 - Empty paths return appropriate default values
-- Trailing backslashes are preserved where semantically important
+- `normalize` preserves trailing separators where semantically important; `resolve` removes trailing separators except regular roots
 - All Windows path prefix types are properly recognized
-- The functions are consistent with Python's `os.path` module behavior
+- The functions follow Node `path.win32` behavior for this package's existing API surface
 
 This makes the package reliable for real-world path manipulation in Windows environments, handling the complexity of Windows path formats while providing a clean, consistent API.

@@ -13,19 +13,28 @@
 // limitations under the License.
 
 ///|
-test "from_string" {
-  inspect(@time.Duration::from_string("PT0S"), content="PT0S")
+test "from_str" {
+  inspect((@string.FromStr::from_str("PT0S") : @time.Duration), content="PT0S")
   inspect(
-    @time.Duration::from_string("PT1H2M3.456789S"),
+    (@string.FromStr::from_str("PT1H2M3.456789S") : @time.Duration),
     content="PT1H2M3.456789S",
   )
   inspect(
-    @time.Duration::from_string("PT-1H-2M-3.456789S"),
+    (@string.FromStr::from_str("PT-1H-2M-3.456789S") : @time.Duration),
     content="PT-1H-2M-3.456789S",
   )
-  inspect(@time.Duration::from_string("PT0.45S"), content="PT0.45S")
-  assert_true((try? @time.Duration::from_string("PT0.000.45S")) is Err(_))
-  assert_true((try? @time.Duration::from_string("P1Y2M3DT4H5M6S")) is Err(_))
+  inspect(
+    (@string.FromStr::from_str("PT0.45S") : @time.Duration),
+    content="PT0.45S",
+  )
+  @test.assert_raise(() => {
+    (@string.FromStr::from_str("PT0.000.45S") : @time.Duration)
+  })
+  @test.assert_raise(() => {
+    (@string.FromStr::from_str("P1Y2M3DT4H5M6S") : @time.Duration)
+  })
+  @test.assert_raise(() => (@string.FromStr::from_str("PT") : @time.Duration))
+  @test.assert_raise(() => (@string.FromStr::from_str("PT1") : @time.Duration))
 }
 
 ///|
@@ -70,14 +79,12 @@ test "add_seconds" {
     @time.Duration::zero().add_seconds(@int64.MIN_VALUE),
     content="PT-2562047788015215H-30M-8S",
   )
-  assert_true(
-    (try? @time.Duration::of(seconds=1L).add_seconds(@int64.MAX_VALUE))
-    is Err(_),
-  )
-  assert_true(
-    (try? @time.Duration::of(seconds=-1L).add_seconds(@int64.MIN_VALUE))
-    is Err(_),
-  )
+  @test.assert_raise(() => {
+    @time.Duration::of(seconds=1L).add_seconds(@int64.MAX_VALUE)
+  })
+  @test.assert_raise(() => {
+    @time.Duration::of(seconds=-1L).add_seconds(@int64.MIN_VALUE)
+  })
 }
 
 ///|
@@ -92,5 +99,43 @@ test "with_nanoseconds" {
   let d = @time.Duration::of(nanoseconds=1000L)
   inspect(d.with_nanoseconds(1000), content="PT0.000001S")
   inspect(d.with_nanoseconds(2000), content="PT0.000002S")
-  assert_true((try? d.with_nanoseconds(1_000_000_000)) is Err(_))
+  @test.assert_raise(() => d.with_nanoseconds(1_000_000_000))
+}
+
+///|
+test "add_nanoseconds preserves existing nanoseconds (#268)" {
+  let duration = @time.Duration::of(nanoseconds=1L)
+  let result = duration.add_nanoseconds(2L)
+  inspect(result.to_nanoseconds(), content="3")
+  inspect(result, content="PT0.000000003S")
+}
+
+///|
+test "negative sub-second durations have a canonical representation (#269)" {
+  let a = @time.Duration::of(nanoseconds=-2L)
+  let b = @time.Duration::of(nanoseconds=1L)
+  let added = a.add_duration(b)
+  let direct = @time.Duration::of(nanoseconds=-1L)
+  assert_eq(added, direct)
+  inspect(added, content="PT-0.000000001S")
+}
+
+///|
+test "is_neg agrees with the sign of sub-second durations (#267)" {
+  assert_true(@time.Duration::of(nanoseconds=-1L).is_neg())
+  assert_true(@time.Duration::of(nanoseconds=-999999999L).is_neg())
+  assert_false(@time.Duration::of(nanoseconds=1L).is_neg())
+  assert_false(@time.Duration::of(nanoseconds=-1L).is_zero())
+  inspect(
+    @time.Duration::of(nanoseconds=-999999999L).to_nanoseconds(),
+    content="-999999999",
+  )
+}
+
+///|
+test "fractional cancellation at minimum seconds" {
+  let a = @time.Duration::of(seconds=@int64.MIN_VALUE, nanoseconds=1L)
+  let b = @time.Duration::of(nanoseconds=-1L)
+  let expected = @time.Duration::of(seconds=@int64.MIN_VALUE)
+  assert_eq(a.add_duration(b), expected)
 }

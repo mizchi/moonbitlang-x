@@ -17,76 +17,156 @@
 priv type Handler
 
 ///|
-#borrow(path, mode)
-extern "C" fn fopen_ffi(path : Bytes, mode : Bytes) -> Handler = "moonbitlang_x_fs_fopen_ffi"
+#cfg(platform="windows")
+priv struct OsString(String)
 
 ///|
-extern "C" fn is_null(ptr : Handler) -> Int = "moonbitlang_x_fs_is_null"
+#cfg(not(platform="windows"))
+priv struct OsString(Bytes)
 
 ///|
-#borrow(ptr)
-extern "C" fn fread_ffi(
-  ptr : Bytes,
-  size : Int,
-  nitems : Int,
-  stream : Handler,
-) -> Int = "moonbitlang_x_fs_fread_ffi"
+#cfg(platform="windows")
+fn OsString::from_string(str : StringView) -> OsString {
+  OsString(str.to_owned())
+}
 
 ///|
-#borrow(ptr)
-extern "C" fn fwrite_ffi(
-  ptr : Bytes,
-  size : Int,
-  nitems : Int,
-  stream : Handler,
-) -> Int = "moonbitlang_x_fs_fwrite_ffi"
+#cfg(not(platform="windows"))
+fn OsString::from_string(str : StringView) -> OsString {
+  // Native MoonBit Bytes already carry a trailing NUL for C calls.
+  OsString(@utf8.encode(str))
+}
+
+///|
+#cfg(platform="windows")
+fn OsString::to_string(self : OsString) -> String {
+  self.0
+}
+
+///|
+#cfg(not(platform="windows"))
+fn OsString::to_string(self : OsString) -> String {
+  @utf8.decode_lossy(self.0)
+}
+
+///|
+#borrow(path)
+extern "C" fn file_open_ffi(
+  path : OsString,
+  mode : Mode,
+  create : CreateMode,
+  append : Bool,
+  permission : Int32,
+  sync : SyncMode,
+) -> Int64 = "moonbitlang_x_file_open"
+
+///|
+extern "C" fn is_null(ptr : Handler) -> Int32 = "moonbitlang_x_fs_is_null"
+
+///|
+#borrow(buffer)
+extern "C" fn file_read_ffi(
+  handle : Int64,
+  buffer : Bytes,
+  offset : Int32,
+  len : Int32,
+  position : Int64,
+) -> Int64 = "moonbitlang_x_file_read"
+
+///|
+#borrow(buffer)
+extern "C" fn file_write_ffi(
+  handle : Int64,
+  buffer : Bytes,
+  offset : Int32,
+  len : Int32,
+  position : Int64,
+) -> Int64 = "moonbitlang_x_file_write"
+
+///|
+/// Write sequentially at the handle's current file position.
+const SEQUENTIAL_WRITE_POSITION : Int64 = -2
 
 ///|
 extern "C" fn get_error_message_ffi() -> Bytes = "moonbitlang_x_fs_get_error_message"
 
 ///|
-extern "C" fn fseek_ffi(file : Handler, offset : Int, whence : Int) -> Int = "moonbitlang_x_fs_fseek_ffi"
+extern "C" fn file_length_ffi(handle : Int64) -> Int64 = "moonbitlang_x_file_legacy_length"
 
 ///|
-extern "C" fn ftell_ffi(file : Handler) -> Int = "moonbitlang_x_fs_ftell_ffi"
+extern "C" fn file_close_ffi(handle : Int64) -> Int64 = "moonbitlang_x_file_close"
 
 ///|
-extern "C" fn fflush_ffi(stream : Handler) -> Int = "moonbitlang_x_fs_fflush_ffi"
+extern "C" fn file_error_message_ffi(error : Int32) -> OsString = "moonbitlang_x_file_error_message"
 
 ///|
-extern "C" fn fclose_ffi(file : Handler) -> Int = "moonbitlang_x_fs_fclose_ffi"
+fn native_file_error(error : Int32, operation : String) -> IOError {
+  let message = file_error_message_ffi(error).to_string().trim_end(chars="\r\n")
+  IOError("\{operation}: \{message} (\{error})")
+}
+
+///|
+fn native_file_result(
+  result : Int64,
+  operation : String,
+) -> Int64 raise IOError {
+  guard result >= 0 else {
+    raise native_file_error((-result).to_int(), operation)
+  }
+  result
+}
 
 ///|
 fn get_error_message() -> String {
-  @ffi.utf8_bytes_to_mbt_string(get_error_message_ffi())
+  @utf8.decode_lossy(get_error_message_ffi())
 }
 
 ///|
 fn read_file_to_bytes_internal(path : String) -> Bytes raise IOError {
-  let file = fopen_ffi(@ffi.mbt_string_to_utf8_bytes(path, true), b"rb\x00")
-  guard is_null(file) == 0 else { raise IOError(get_error_message()) }
-  guard fseek_ffi(file, 0, 2) == 0 else { raise IOError(get_error_message()) }
-  let size = ftell_ffi(file)
-  guard size != -1 else { raise IOError(get_error_message()) }
-  guard fseek_ffi(file, 0, 0) == 0 else { raise IOError(get_error_message()) }
+  let file = native_file_result(
+    file_open_ffi(
+      OsString::from_string(path),
+      ReadOnly,
+      OpenExisting,
+      false,
+      0o666,
+      NoSync,
+    ),
+    "open \{path}",
+  )
+  let mut closed = false
+  defer (if !closed { ignore(file_close_ffi(file)) })
+  // Preserve the existing seek-based length, including special-file behavior.
+  let length = native_file_result(file_length_ffi(file), "seek \{path}")
+  guard length <= MAX_FILE_BYTES.to_int64() else {
+    raise IOError("read \{path}: file too large for Bytes")
+  }
+  let size = length.to_int()
   let bytes = Bytes::make(size, 0)
-  let bytes_read = fread_ffi(bytes, 1, size, file)
-  guard bytes_read == size else { raise IOError(get_error_message()) }
-  guard fclose_ffi(file) == 0 else { raise IOError(get_error_message()) }
+  for total = 0; total < size; {
+    let n = native_file_result(
+      file_read_ffi(file, bytes, total, size - total, total.to_int64()),
+      "read \{path}",
+    ).to_int()
+    guard n > 0 else { raise IOError("read \{path}: unexpected end of file") }
+    continue total + n
+  }
+  closed = true
+  ignore(native_file_result(file_close_ffi(file), "close \{path}"))
   bytes
 }
 
 ///|
 fn read_file_to_string_internal(
   path : String,
-  encoding? : String = "utf8",
+  encoding~ : String = "utf8",
 ) -> String raise IOError {
   guard encoding == "utf8" else {
     raise IOError(
       "Unsupported encoding: \{encoding}, only utf8 is supported for now",
     )
   }
-  @ffi.utf8_bytes_to_mbt_string(read_file_to_bytes_internal(path))
+  @utf8.decode_lossy(read_file_to_bytes_internal(path))
 }
 
 ///|
@@ -94,106 +174,127 @@ fn write_bytes_to_file_internal(
   path : String,
   content : Bytes,
 ) -> Unit raise IOError {
-  let file = fopen_ffi(@ffi.mbt_string_to_utf8_bytes(path, true), b"wb\x00")
-  guard is_null(file) == 0 else { raise IOError(get_error_message()) }
-  let bytes_written = fwrite_ffi(content, 1, content.length(), file)
-  guard bytes_written == content.length() else {
-    raise IOError(get_error_message())
+  let file = native_file_result(
+    file_open_ffi(
+      OsString::from_string(path),
+      WriteOnly,
+      CreateOrTruncate,
+      false,
+      0o666,
+      NoSync,
+    ),
+    "open \{path}",
+  )
+  let mut closed = false
+  defer (if !closed { ignore(file_close_ffi(file)) })
+  for total = 0; total < content.length(); {
+    let n = native_file_result(
+      file_write_ffi(
+        file,
+        content,
+        total,
+        content.length() - total,
+        SEQUENTIAL_WRITE_POSITION,
+      ),
+      "write \{path}",
+    ).to_int()
+    guard n > 0 else { raise IOError("write \{path}: made no progress") }
+    continue total + n
   }
-  guard fflush_ffi(file) == 0 else { raise IOError(get_error_message()) }
-  guard fclose_ffi(file) == 0 else { raise IOError(get_error_message()) }
+  closed = true
+  ignore(native_file_result(file_close_ffi(file), "close \{path}"))
 }
 
 ///|
 fn write_string_to_file_internal(
   path : String,
   content : String,
-  encoding? : String = "utf8",
+  encoding~ : String = "utf8",
 ) -> Unit raise IOError {
   guard encoding == "utf8" else {
     raise IOError(
       "Unsupported encoding: \{encoding}, only utf8 is supported for now",
     )
   }
-  let bytes = @ffi.mbt_string_to_utf8_bytes(content, false)
+  let bytes = @utf8.encode(content)
   write_bytes_to_file_internal(path, bytes)
 }
 
 ///|
 #borrow(path)
-extern "C" fn stat_ffi(path : Bytes) -> Int = "moonbitlang_x_fs_stat_ffi"
+extern "C" fn stat_ffi(path : OsString) -> Int32 = "moonbitlang_x_fs_stat_ffi"
 
 ///|
 fn path_exists_internal(path : String) -> Bool {
-  stat_ffi(@ffi.mbt_string_to_utf8_bytes(path, true)) != -1
+  stat_ffi(OsString::from_string(path)) != -1
 }
 
 ///|
 #borrow(path)
-extern "C" fn read_dir_ffi(path : Bytes) -> Handler = "moonbitlang_x_fs_read_dir_ffi"
+extern "C" fn read_dir_ffi(path : OsString) -> Handler = "moonbitlang_x_fs_read_dir_ffi"
 
 ///|
-fn handler_to_fixed_array(handler : Handler) -> FixedArray[Bytes] = "%identity"
+fn handler_to_fixed_array(handler : Handler) -> FixedArray[OsString] = "%identity"
 
 ///|
-fn read_dir_internal(path : String) -> Array[String] raise IOError {
-  let res = read_dir_ffi(@ffi.mbt_string_to_utf8_bytes(path, true))
+fn read_dir_internal(path : String) -> ArrayView[String] raise IOError {
+  let res = read_dir_ffi(OsString::from_string(path))
   guard is_null(res) == 0 else { raise IOError(get_error_message()) }
-  let files = Array::from_fixed_array(handler_to_fixed_array(res))
-  files.map(@ffi.utf8_bytes_to_mbt_string)
+  let files = handler_to_fixed_array(res)
+  files.map(OsString::to_string)[:]
 }
 
 ///|
 #borrow(path)
-extern "C" fn create_dir_ffi(path : Bytes) -> Int = "moonbitlang_x_fs_create_dir_ffi"
+extern "C" fn create_dir_ffi(path : OsString) -> Int32 = "moonbitlang_x_fs_create_dir_ffi"
 
 ///|
 fn create_dir_internal(path : String) -> Unit raise IOError {
-  guard create_dir_ffi(@ffi.mbt_string_to_utf8_bytes(path, true)) == 0 else {
+  guard create_dir_ffi(OsString::from_string(path)) == 0 else {
     raise IOError(get_error_message())
   }
 }
 
 ///|
 #borrow(path)
-extern "C" fn is_dir_ffi(path : Bytes) -> Int = "moonbitlang_x_fs_is_dir_ffi"
+extern "C" fn is_dir_ffi(path : OsString) -> Int32 = "moonbitlang_x_fs_is_dir_ffi"
 
 ///|
 fn is_dir_internal(path : String) -> Bool raise IOError {
-  let res = is_dir_ffi(@ffi.mbt_string_to_utf8_bytes(path, true))
+  let res = is_dir_ffi(OsString::from_string(path))
   guard res != -1 else { raise IOError(get_error_message()) }
   res == 1
 }
 
 ///|
 #borrow(path)
-extern "C" fn is_file_ffi(path : Bytes) -> Int = "moonbitlang_x_fs_is_file_ffi"
+extern "C" fn is_file_ffi(path : OsString) -> Int32 = "moonbitlang_x_fs_is_file_ffi"
 
 ///|
 fn is_file_internal(path : String) -> Bool raise IOError {
-  let res = is_file_ffi(@ffi.mbt_string_to_utf8_bytes(path, true))
+  let res = is_file_ffi(OsString::from_string(path))
   guard res != -1 else { raise IOError(get_error_message()) }
   res == 1
 }
 
 ///|
 #borrow(path)
-extern "C" fn remove_dir_ffi(path : Bytes) -> Int = "moonbitlang_x_fs_remove_dir_ffi"
+extern "C" fn remove_dir_ffi(path : OsString) -> Int32 = "moonbitlang_x_fs_remove_dir_ffi"
 
 ///|
 fn remove_dir_internal(path : String) -> Unit raise IOError {
-  guard remove_dir_ffi(@ffi.mbt_string_to_utf8_bytes(path, true)) == 0 else {
+  guard remove_dir_ffi(OsString::from_string(path)) == 0 else {
     raise IOError(get_error_message())
   }
 }
 
 ///|
 #borrow(path)
-extern "C" fn remove_file_ffi(path : Bytes) -> Int = "moonbitlang_x_fs_remove_file_ffi"
+extern "C" fn remove_file_ffi(path : OsString) -> Int32 = "moonbitlang_x_fs_remove_file_ffi"
 
 ///|
 fn remove_file_internal(path : String) -> Unit raise IOError {
-  guard remove_file_ffi(@ffi.mbt_string_to_utf8_bytes(path, true)) == 0 else {
+  guard remove_file_ffi(OsString::from_string(path)) == 0 else {
     raise IOError(get_error_message())
   }
 }

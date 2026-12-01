@@ -21,16 +21,16 @@ let hex_digits : FixedArray[String] = [
 ///|
 /// print a sequence of byte in hex representation
 pub fn[D : ByteSource] bytes_to_hex_string(input : D) -> String {
-  let mut ret = ""
-  for i = input.length() - 1; i >= 0; i = i - 1 {
+  let length = input.length()
+  let buffer = StringBuilder(capacity=length * 2)
+  for i in 0..<length {
     let byte = input[i]
     let high = (byte.to_uint() >> 4) & 0xf
     let low = byte.to_int() & 0xf
-    let high_char = hex_digits[high.reinterpret_as_int()]
-    let low_char = hex_digits[low]
-    ret = high_char + low_char + ret
+    buffer.write_string(hex_digits[high.reinterpret_as_int()])
+    buffer.write_string(hex_digits[low])
   }
-  ret
+  buffer.to_string()
 }
 
 ///|
@@ -38,9 +38,9 @@ const HEX_DIGITS = "0123456789abcdef"
 
 ///|
 /// convert a sequence of `UInt` to hex representation
-pub fn uints_to_hex_string(input : Iter[UInt]) -> String {
-  let buffer = StringBuilder::new()
-  let rems : FixedArray[Int] = FixedArray::make(8, 0)
+pub fn uints_to_hex_string(input : Iter[UInt32]) -> String {
+  let buffer = StringBuilder()
+  let rems : FixedArray[Int32] = FixedArray::make(8, 0)
   for x in input {
     let mut value = x
     for i in 0..<8 {
@@ -51,7 +51,7 @@ pub fn uints_to_hex_string(input : Iter[UInt]) -> String {
     }
     for xdigit in rems {
       buffer.write_char(
-        HEX_DIGITS.code_unit_at(xdigit).to_int() |> Int::unsafe_to_char,
+        HEX_DIGITS.code_unit_at(xdigit).to_int() |> Int32::unsafe_to_char,
       )
     }
   }
@@ -60,58 +60,15 @@ pub fn uints_to_hex_string(input : Iter[UInt]) -> String {
 
 ///|
 test "uints_to_hex_string" {
-  let xs : Array[UInt] = [0x12345678, 0xabcdcdab]
+  let xs : Array[UInt32] = [0x12345678, 0xabcdcdab]
   inspect(uints_to_hex_string(xs.iter()), content="12345678abcdcdab")
 }
 
 ///|
-fn uint32(x : Byte) -> UInt {
-  x.to_int().reinterpret_as_uint()
-}
-
-///|
-/// convert 4 bytes a byte sequence to a UInt in little endian
-/// - `x` : A byte sequence consisting of 4 or more bytes
-/// - `i` : An offset. e.g. i = 4 will convert `x[4~7]` to a UInt.
-fn u8_to_u32le(x : FixedArray[Byte], i? : Int = 0) -> UInt {
-  uint32(x[i]) |
-  (uint32(x[i + 1]) << 8) |
-  (uint32(x[i + 2]) << 16) |
-  (uint32(x[i + 3]) << 24)
-}
-
-/// convert 4 bytes of a byte sequence to a UInt in big endian 
-/// - `x` : A byte sequence consisting of 4 or more bytes
-/// - `i` : An offset. e.g. i = 4 will convert `x[4~7]` to a UInt.
-
-// fn u8_to_u32be(x : Bytes, ~i : Int = 0) -> UInt {
-//   uint32(x[i]).lsl(24) | uint32(x[i + 1]).lsl(16) | uint32(x[i + 2]).lsl(8) | uint32(
-//     x[i + 3],
-//   )
-// }
-
-// fn arr_u8_to_u32be(x : Array[Byte], ~i : Int = 0) -> UInt {
-//   uint32(x[i]).lsl(24) | uint32(x[i + 1]).lsl(16) | uint32(x[i + 2]).lsl(8) | uint32(
-//     x[i + 3],
-//   )
-// }
-
-///|
-/// convert 4 bytes of a byte array to a UInt in big endian 
-/// - `x` : A byte sequence consisting of 4 or more bytes
-/// - `i` : An offset. e.g. i = 4 will convert `x[4~7]` to a UInt.
-fn bytes_u8_to_u32be(x : FixedArray[Byte], i? : Int = 0) -> UInt {
-  (uint32(x[i]) << 24) |
-  (uint32(x[i + 1]) << 16) |
-  (uint32(x[i + 2]) << 8) |
-  uint32(x[i + 3])
-}
-
-///|
 fn arr_u32_to_u8be_into(
-  x : Iter[UInt],
+  x : Iter[UInt32],
   buffer : FixedArray[Byte],
-  offset : Int,
+  offset : Int32,
 ) -> Unit {
   let mut idx = offset
   x.each(fn(d) {
@@ -124,18 +81,54 @@ fn arr_u32_to_u8be_into(
 }
 
 ///|
-/// rotate a Int `x` left by `n` bit(s)
-fn rotate_left(x : Int, n : Int) -> Int {
-  (x << n) | (x.reinterpret_as_uint() >> (32 - n)).reinterpret_as_int()
+fn arr_u32_to_u8le_into(
+  x : Iter[UInt32],
+  buffer : FixedArray[Byte],
+  offset : Int32,
+) -> Unit {
+  let mut idx = offset
+  x.each(fn(d) {
+    buffer[idx + 0] = d.to_byte()
+    buffer[idx + 1] = (d >> 8).to_byte()
+    buffer[idx + 2] = (d >> 16).to_byte()
+    buffer[idx + 3] = (d >> 24).to_byte()
+    idx += 4
+  })
+}
+
+///|
+fn arr_u64_to_u8be_into(
+  x : Iter[UInt64],
+  buffer : FixedArray[Byte],
+  offset : Int32,
+) -> Unit {
+  let mut idx = offset
+  x.each(fn(d) {
+    buffer[idx + 0] = (d >> 56).to_byte()
+    buffer[idx + 1] = (d >> 48).to_byte()
+    buffer[idx + 2] = (d >> 40).to_byte()
+    buffer[idx + 3] = (d >> 32).to_byte()
+    buffer[idx + 4] = (d >> 24).to_byte()
+    buffer[idx + 5] = (d >> 16).to_byte()
+    buffer[idx + 6] = (d >> 8).to_byte()
+    buffer[idx + 7] = d.to_byte()
+    idx += 8
+  })
+}
+
+///|
+/// rotate a UInt64 `x` right by `n` bit(s)
+fn rotate_right_u64(x : UInt64, n : Int32) -> UInt64 {
+  (x >> n) | (x << (64 - n))
 }
 
 ///|
 /// rotate a UInt `x` left by `n` bit(s)
-fn rotate_left_u(x : UInt, n : Int) -> UInt {
+fn rotate_left_u(x : UInt32, n : Int32) -> UInt32 {
   (x << n) | (x >> (32 - n))
 }
 
 ///|
-fn rotate_right_u(x : UInt, n : Int) -> UInt {
+fn rotate_right_u(x : UInt32, n : Int32) -> UInt32 {
   (x >> n) | (x << (32 - n))
 }

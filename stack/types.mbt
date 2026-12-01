@@ -13,7 +13,12 @@
 // limitations under the License.
 
 ///|
+#derive(Default)
 struct Stack[T] {
   mut elements : @list.List[T]
-  mut len : Int
-} derive(Default)
+  mut len : Int32
+}
+
+///|
+#deprecated
+pub extend Stack with Default::{default}

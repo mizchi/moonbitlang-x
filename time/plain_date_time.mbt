@@ -14,21 +14,22 @@
 
 ///|
 /// A datetime without a time zone in the ISO 8601 calendar system.
+#derive(Eq, Compare, Debug, ToJson, FromJson)
 struct PlainDateTime {
   date : PlainDate
   time : PlainTime
-} derive(Eq, Compare)
+}
 
 ///|
 /// Creates a PlainDateTime from the year, month, day, hour, minute, second and nanosecond.
 pub fn PlainDateTime::of(
-  year : Int,
-  month : Int,
-  day : Int,
-  hour? : Int = 0,
-  minute? : Int = 0,
-  second? : Int = 0,
-  nanosecond? : Int = 0,
+  year : Int32,
+  month : Int32,
+  day : Int32,
+  hour~ : Int32 = 0,
+  minute~ : Int32 = 0,
+  second~ : Int32 = 0,
+  nanosecond~ : Int32 = 0,
 ) -> PlainDateTime raise Error {
   {
     date: PlainDate::of(year, month, day),
@@ -40,7 +41,7 @@ pub fn PlainDateTime::of(
 /// Creates a PlainDateTime from the elapsed seconds since the unix epoch.
 pub fn PlainDateTime::from_unix_second(
   second : Int64,
-  nanosecond : Int,
+  nanosecond : Int32,
   offset : ZoneOffset,
 ) -> PlainDateTime raise Error {
   if !validate_nano(nanosecond) {
@@ -53,7 +54,7 @@ pub fn PlainDateTime::from_unix_second(
   let time = PlainTime::from_nanosecond_of_day(
     seconds_of_day * nanoseconds_per_second + nanosecond.to_int64(),
   )
-  { date, time }
+  { date, time, }
 }
 
 ///|
@@ -65,21 +66,42 @@ pub fn PlainDateTime::to_unix_second(self : PlainDateTime) -> Int64 {
 
 ///|
 /// Creates a PlainTime from a string, like '2008-08-08T20:00:00'.
+#deprecated("Use `PlainDateTime::from_str` instead")
 pub fn PlainDateTime::from_string(str : String) -> PlainDateTime raise Error {
+  PlainDateTime::parse_str(str)
+}
+
+///|
+fn PlainDateTime::parse_str(str : StringView) -> PlainDateTime raise Error {
   // TODO: better parsing implementation
-  let split = split(str, 'T')
-  if split.length() != 2 {
-    fail(invalid_date_time_err)
+  let split = str.split("T")
+  let date_str = match split.next() {
+    Some(part) => part
+    None => fail(invalid_date_time_err)
   }
-  let date = PlainDate::from_string(split[0])
-  let time = PlainTime::from_string(split[1])
-  { date, time }
+  let time_str = match split.next() {
+    Some(part) => part
+    None => fail(invalid_date_time_err)
+  }
+  match split.next() {
+    Some(_) => fail(invalid_date_time_err)
+    None => {
+      let date = PlainDate::parse_str(date_str)
+      let time = PlainTime::parse_str(time_str)
+      { date, time, }
+    }
+  }
+}
+
+///|
+pub impl @string.FromStr for PlainDateTime with fn from_str(str) {
+  PlainDateTime::parse_str(str)
 }
 
 ///|
 /// Returns a string representing the datetime.
 pub fn PlainDateTime::to_string(self : PlainDateTime) -> String {
-  let buf = StringBuilder::new(size_hint=18)
+  let buf = StringBuilder(capacity=18)
   buf.write_string(self.date.to_string())
   buf.write_char('T')
   buf.write_string(self.time.to_string())
@@ -87,7 +109,7 @@ pub fn PlainDateTime::to_string(self : PlainDateTime) -> String {
 }
 
 ///|
-pub impl Show for PlainDateTime with output(
+pub impl Show for PlainDateTime with fn output(
   self : PlainDateTime,
   logger : &Logger,
 ) -> Unit {
@@ -102,25 +124,25 @@ pub fn PlainDateTime::era(self : PlainDateTime) -> String {
 
 ///|
 /// Returns the year of era of this datetime.
-pub fn PlainDateTime::era_year(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::era_year(self : PlainDateTime) -> Int32 {
   self.date.era_year()
 }
 
 ///|
 /// Returns the year of this datetime.
-pub fn PlainDateTime::year(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::year(self : PlainDateTime) -> Int32 {
   self.date.year()
 }
 
 ///|
 /// Returns the month of this datetime.
-pub fn PlainDateTime::month(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::month(self : PlainDateTime) -> Int32 {
   self.date.month()
 }
 
 ///|
 /// Returns the day of month of this datetime.
-pub fn PlainDateTime::day(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::day(self : PlainDateTime) -> Int32 {
   self.date.day()
 }
 
@@ -132,31 +154,31 @@ pub fn PlainDateTime::weekday(self : PlainDateTime) -> Weekday {
 
 ///|
 /// Returns the ordinal day of year of this datetime.
-pub fn PlainDateTime::ordinal(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::ordinal(self : PlainDateTime) -> Int32 {
   self.date.ordinal()
 }
 
 ///|
 /// Returns the number of days in a week of this datetime.
-pub fn PlainDateTime::days_in_week(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::days_in_week(self : PlainDateTime) -> Int32 {
   self.date.days_in_week()
 }
 
 ///|
 /// Returns the number of days in a month of this datetime.
-pub fn PlainDateTime::days_in_month(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::days_in_month(self : PlainDateTime) -> Int32 {
   self.date.days_in_month()
 }
 
 ///|
 /// Returns the number of days in a year of this datetime.
-pub fn PlainDateTime::days_in_year(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::days_in_year(self : PlainDateTime) -> Int32 {
   self.date.days_in_year()
 }
 
 ///|
 /// Returns the number of months in a year of this datetime.
-pub fn PlainDateTime::months_in_year(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::months_in_year(self : PlainDateTime) -> Int32 {
   self.date.months_in_year()
 }
 
@@ -168,25 +190,25 @@ pub fn PlainDateTime::in_leap_year(self : PlainDateTime) -> Bool {
 
 ///|
 /// Returns the hour of this datetime.
-pub fn PlainDateTime::hour(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::hour(self : PlainDateTime) -> Int32 {
   self.time.hour()
 }
 
 ///|
 /// Returns the minute of this datetime.
-pub fn PlainDateTime::minute(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::minute(self : PlainDateTime) -> Int32 {
   self.time.minute()
 }
 
 ///|
 /// Returns the second of this datetime.
-pub fn PlainDateTime::second(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::second(self : PlainDateTime) -> Int32 {
   self.time.second()
 }
 
 ///|
 /// Returns the nanosecond of this datetime.
-pub fn PlainDateTime::nanosecond(self : PlainDateTime) -> Int {
+pub fn PlainDateTime::nanosecond(self : PlainDateTime) -> Int32 {
   self.time.nanosecond()
 }
 
@@ -196,7 +218,7 @@ pub fn PlainDateTime::add_years(
   self : PlainDateTime,
   years : Int64,
 ) -> PlainDateTime raise Error {
-  { ..self, date: self.date.add_years(years) }
+  { ..self, date: self.date.add_years(years), }
 }
 
 ///|
@@ -205,7 +227,7 @@ pub fn PlainDateTime::add_months(
   self : PlainDateTime,
   months : Int64,
 ) -> PlainDateTime raise Error {
-  { ..self, date: self.date.add_months(months) }
+  { ..self, date: self.date.add_months(months), }
 }
 
 ///|
@@ -214,7 +236,7 @@ pub fn PlainDateTime::add_weeks(
   self : PlainDateTime,
   weeks : Int64,
 ) -> PlainDateTime raise Error {
-  { ..self, date: self.date.add_weeks(weeks) }
+  { ..self, date: self.date.add_weeks(weeks), }
 }
 
 ///|
@@ -223,7 +245,7 @@ pub fn PlainDateTime::add_days(
   self : PlainDateTime,
   days : Int64,
 ) -> PlainDateTime raise Error {
-  { ..self, date: self.date.add_days(days) }
+  { ..self, date: self.date.add_days(days), }
 }
 
 ///|
@@ -232,7 +254,7 @@ pub fn PlainDateTime::add_period(
   self : PlainDateTime,
   period : Period,
 ) -> PlainDateTime raise Error {
-  { ..self, date: self.date.add_period(period) }
+  { ..self, date: self.date.add_period(period), }
 }
 
 ///|
@@ -299,72 +321,72 @@ pub fn PlainDateTime::add_duration(
 /// Returns a new datetime with the specified year.
 pub fn PlainDateTime::with_year(
   self : PlainDateTime,
-  year : Int,
+  year : Int32,
 ) -> PlainDateTime raise Error {
-  { ..self, date: self.date.with_year(year) }
+  { ..self, date: self.date.with_year(year), }
 }
 
 ///|
 /// Returns a new datetime with the specified month.
 pub fn PlainDateTime::with_month(
   self : PlainDateTime,
-  month : Int,
+  month : Int32,
 ) -> PlainDateTime raise Error {
-  { ..self, date: self.date.with_month(month) }
+  { ..self, date: self.date.with_month(month), }
 }
 
 ///|
 /// Returns a new datetime with the specified day of month.
 pub fn PlainDateTime::with_day(
   self : PlainDateTime,
-  day : Int,
+  day : Int32,
 ) -> PlainDateTime raise Error {
-  { ..self, date: self.date.with_day(day) }
+  { ..self, date: self.date.with_day(day), }
 }
 
 ///|
 /// Returns a new datetime with the specified ordinal day of year.
 pub fn PlainDateTime::with_ordinal(
   self : PlainDateTime,
-  ordinal : Int,
+  ordinal : Int32,
 ) -> PlainDateTime raise Error {
-  { ..self, date: self.date.with_ordinal(ordinal) }
+  { ..self, date: self.date.with_ordinal(ordinal), }
 }
 
 ///|
 /// Returns a new datetime with the specified hour.
 pub fn PlainDateTime::with_hour(
   self : PlainDateTime,
-  hour : Int,
+  hour : Int32,
 ) -> PlainDateTime raise Error {
-  { ..self, time: self.time.with_hour(hour) }
+  { ..self, time: self.time.with_hour(hour), }
 }
 
 ///|
 /// Returns a new datetime with the specified minute.
 pub fn PlainDateTime::with_minute(
   self : PlainDateTime,
-  minute : Int,
+  minute : Int32,
 ) -> PlainDateTime raise Error {
-  { ..self, time: self.time.with_minute(minute) }
+  { ..self, time: self.time.with_minute(minute), }
 }
 
 ///|
 /// Returns a new datetime with the specified second.
 pub fn PlainDateTime::with_second(
   self : PlainDateTime,
-  second : Int,
+  second : Int32,
 ) -> PlainDateTime raise Error {
-  { ..self, time: self.time.with_second(second) }
+  { ..self, time: self.time.with_second(second), }
 }
 
 ///|
 /// Returns a new datetime with the specified nanosecond.
 pub fn PlainDateTime::with_nanosecond(
   self : PlainDateTime,
-  nanosecond : Int,
+  nanosecond : Int32,
 ) -> PlainDateTime raise Error {
-  { ..self, time: self.time.with_nanosecond(nanosecond) }
+  { ..self, time: self.time.with_nanosecond(nanosecond), }
 }
 
 ///|
@@ -386,15 +408,14 @@ pub fn PlainDateTime::to_plain_time(self : PlainDateTime) -> PlainTime {
 ///|
 fn PlainDateTime::overflowing_add(
   self : PlainDateTime,
-  h? : Int64 = 0L,
-  m? : Int64 = 0L,
-  s? : Int64 = 0L,
-  ns? : Int64 = 0L,
+  h~ : Int64 = 0L,
+  m~ : Int64 = 0L,
+  s~ : Int64 = 0L,
+  ns~ : Int64 = 0L,
 ) -> PlainDateTime raise Error {
   if h == 0L && m == 0L && s == 0L && ns == 0L {
     return self
   }
-  let mut date = self.date
   let days_to_add = h / hours_per_day +
     m / minutes_per_day +
     s / seconds_per_day +
@@ -413,6 +434,34 @@ fn PlainDateTime::overflowing_add(
   } else {
     PlainTime::from_nanosecond_of_day(total_nanos)
   }
-  date = date.add_days(total_days)
-  { date, time }
+  let date = self.date.add_days(total_days)
+  { date, time, }
 }
+
+///|
+#deprecated
+pub extend PlainDateTime with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend PlainDateTime with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+
+///|
+#deprecated
+pub extend PlainDateTime with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend PlainDateTime with @string.FromStr::{from_str}
+
+///|
+#deprecated
+pub extend PlainDateTime with Show::{output}
+
+///|
+#deprecated
+pub extend PlainDateTime with ToJson::{to_json}
+
+///|
+#deprecated
+pub extend PlainDateTime with FromJson::{from_json}

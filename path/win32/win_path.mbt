@@ -16,66 +16,55 @@
 /// [Microsoft Naming a Volume](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-volume)
 /// [Microsoft Naming Files, Paths, and Namespaces](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file)
 /// [Microsoft Maximum Path Length Limitation](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)
+/// [Microsoft GetFullPathNameW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfullpathnamew)
+/// [The Old New Thing: What are these environment variables like =C:?](https://devblogs.microsoft.com/oldnewthing/20100412-00/?p=14313)
+#derive(ToJson, Hash, Eq)
 priv struct WinPath {
   prefix : WinPrefix
+  trailing_separator : Bool
   components : Array[StringView]
-} derive(ToJson, Hash, Eq)
+  /// Index of the root's end in the original path string (before any
+  /// normalization), following Node `path.win32.parse().root`.
+  root_end : Int32
+}
 
 ///|
-/// 
 /// #### Verbatim Prefix
-/// 
+///
 /// refer to [Microsoft Win32 File Namespaces](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#win32-file-namespaces)
 /// > For file I/O,
 /// > the "\\?\" prefix to a path string tells the Windows APIs to disable all string parsing and to send the string that follows it straight to the file system.
-/// 
-/// #### Windows Encoding 
-/// 
+///
+/// #### Windows Encoding
+///
 /// refer to [Microsoft Path Unicode Normalization](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)
-/// 
-/// > There is no need to perform any Unicode normalization on path and file name strings for use by the Windows file I/O API functions 
+///
+/// > There is no need to perform any Unicode normalization on path and file name strings for use by the Windows file I/O API functions
 /// > because the file system treats path and file names as an opaque sequence of WCHARs.
-/// > Any normalization that your application requires should be performed with this in mind, 
+/// > Any normalization that your application requires should be performed with this in mind,
 /// > external of any calls to related Windows file I/O API functions.
-/// 
+///
 /// #### Relative Paths Cannot use Verbatim Prefix
-/// 
+///
 /// refer to [Microsoft Verbatim restriction](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)
-/// 
-/// > Because you cannot use the "\\?\" prefix with a relative path, 
+///
+/// > Because you cannot use the "\\?\" prefix with a relative path,
 /// > relative paths are always limited to a total of MAX_PATH characters.
-/// 
+///
+#derive(ToJson, Hash, Eq)
 priv enum WinPrefix {
   /// Syntax: `\`
   ///
   /// Example: `\Users\username\Documents\`
   Root
-  /// Syntax: `\\?\<SYMLINK>\` 
-  ///
-  /// Example: `\\?\GLOBALROOT\`
-  VerbatimSymlink(symlink~ : String)
-  /// Syntax: `\\?\UNC\<SERVER>\<SHARE>\`
-  ///
-  /// Example: `\\?\UNC\server\share\`
-  VerbatimUNC(hostname~ : String, shared_folder~ : String)
-  /// Syntax: `\\?\<L>:\`
+  /// Syntax: `\\?\`
   ///
   /// Example: `\\?\C:\`
-  VerbatimVolumeLetterRoot(Char)
-  /// Syntax: `\\?\Volume{<GUID>}`
+  VerbatimRoot
+  /// Syntax: `\\.`
   ///
-  /// Example: `\\?\Volume{26a21bda-a627-11d7-9931-806e6f6e6963}`
-  ///
-  /// Warning: this letter is case-insensitive.
-  ///
-  /// [Microsoft Enumerating Volume GUID Paths](https://learn.microsoft.com/en-us/windows/win32/fileio/enumerating-unique-volume-names)
-  VerbatimVolumeGUID(String)
-  /// Syntax: `\\.\<DEVICE>\`
-  ///
-  /// Example: `\\.\COM56\`
-  ///
-  /// [Microsoft Win32 Device Namespaces](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#win32-device-namespaces)
-  DeviceNS(device~ : String)
+  /// Example: `\\.\COM56`
+  DeviceRoot
   /// Syntax: `\\<SERVER>\<SHARE>\`
   ///
   /// Example: `\\server\share\`
@@ -90,111 +79,25 @@ priv enum WinPrefix {
   ///
   /// Example: `C:main.mbt`
   ///
-  /// 
+  /// A drive-relative path is resolved against the current directory of
+  /// drive `<L>`, following `GetFullPathNameW`. The per-drive current
+  /// directory is read from the `=<L>:` environment variable.
+  ///
   /// Warning: this letter is case-insensitive.
   VolumeLetter(Char)
   None
-} derive(ToJson, Hash, Eq)
-
-///|
-let windows_reserved_names : FixedArray[String] = [
-  ///
-  "CON", "PRN", "AUX", "NUL",
-  ///
-   "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-  ///
-   "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-  ///
-   "COM\u00b9", "COM\u00b2", "COM\u00b3",
-  ///
-   "LPT\u00b9", "LPT\u00b2", "LPT\u00b3",
-]
-
-///|
-let windows_reserved_names_set : Set[StringView] = Set::from_iter(
-  windows_reserved_names.iter().map(x => x),
-)
-
-///|
-fn is_windows_reserved_character(ch : Char) -> Bool {
-  match ch {
-    '<'
-    | '>'
-    | ':'
-    | '\"'
-    | '/'
-    | '\\'
-    | '|'
-    | '?'
-    | '*'
-    | '\u0000'
-    | '\u0001'..='\u001F' => true
-    _ => false
-  }
 }
 
-///|
-fn windows_path_component_from(
-  s : StringView,
-  start~ : Int,
-) -> StringView raise PathError {
-  guard !s.is_empty() else {
-    raise PathError::PathError(
-      start~,
-      message="Windows path: empty path component not allowed",
-    )
-  }
-  guard !windows_reserved_names_set.contains(s) else {
-    raise PathError::PathError(
-      start~,
-      message="Windows path: '\{s}' is a reserved name (CON, PRN, AUX, NUL, COM1-9, LPT1-9)",
-    )
-  }
-  for i, ch in s {
-    guard !is_windows_reserved_character(ch) else {
-      raise PathError::PathError(
-        start=start + i,
-        message="Windows path: character '\{ch}' at position \{start+i} is not allowed (reserved characters: < > : \" / \\ | ? * and control characters)",
-      )
-    }
-    guard ch != '\\' else {
-      raise PathError::PathError(
-        start=start + i,
-        message="Windows path: backslash '\\' at position \{start+i} not allowed in path component",
-      )
-    }
-  }
-  s
-}
-
-///|
-priv suberror PathError {
-  PathError(start~ : Int, message~ : String)
-} derive(Debug)
-
-/// In order to make code more clean, 
-/// so we have to define many string constants to avoid escape sequences 
-/// and MoonBit directly use mutli-line string literals in callsite should wrap used ()
+// In order to make code more clean,
+// so we have to define many string constants to avoid escape sequences.
 
 ///|
 const VerbatimPrefix : String =
   #|\\?\
 
 ///|
-const VerbatimUncPrefix : String =
-  #|\\?\UNC\
-
-///|
 const ColonBackslash : String =
   #|:\
-
-///|
-const VolumePrefix : String =
-  #|\\?\Volume{
-
-///|
-const VolumeSuffix : String =
-  #|}
 
 ///|
 const DevicePrefix : String =
@@ -208,36 +111,11 @@ const UncPrefix : String =
 const BackSlash : Char = '\\'
 
 ///|
-impl Show for WinPrefix with output(self, logger) {
+impl Show for WinPrefix with fn output(self, logger) {
   match self {
     Root => logger.write_char(BackSlash)
-    VerbatimSymlink(symlink~) => {
-      logger.write_string(VerbatimPrefix)
-      logger.write_string(symlink)
-      logger.write_char(BackSlash)
-    }
-    VerbatimUNC(hostname~, shared_folder~) => {
-      logger.write_string(VerbatimUncPrefix)
-      logger.write_string(hostname)
-      logger.write_char(BackSlash)
-      logger.write_string(shared_folder)
-      logger.write_char(BackSlash)
-    }
-    VerbatimVolumeLetterRoot(letter) => {
-      logger.write_string(VerbatimPrefix)
-      logger.write_char(letter)
-      logger.write_string(ColonBackslash)
-    }
-    VerbatimVolumeGUID(guid) => {
-      logger.write_string(VolumePrefix)
-      logger.write_string(guid)
-      logger.write_string(VolumeSuffix)
-    }
-    DeviceNS(device~) => {
-      logger.write_string(DevicePrefix)
-      logger.write_string(device)
-      logger.write_char(BackSlash)
-    }
+    VerbatimRoot => logger.write_string(VerbatimPrefix)
+    DeviceRoot => logger.write_string(DevicePrefix)
     UNC(hostname~, shared_folder~) => {
       logger.write_string(UncPrefix)
       logger.write_string(hostname)
@@ -259,313 +137,274 @@ impl Show for WinPrefix with output(self, logger) {
 
 ///|
 fn WinPath::output(self : WinPath, logger : &Logger) -> Unit {
-  let { prefix, components } = self
-  logger.write_object(prefix)
+  let { prefix, trailing_separator, components, .. } = self
+  let mut prefix_ends_with_sep = false
+  match prefix {
+    Root => {
+      logger.write_char(BackSlash)
+      prefix_ends_with_sep = true
+    }
+    VerbatimRoot => {
+      logger.write_string(VerbatimPrefix)
+      prefix_ends_with_sep = true
+    }
+    DeviceRoot => {
+      logger.write_string(DevicePrefix)
+      prefix_ends_with_sep = true
+    }
+    UNC(hostname~, shared_folder~) => {
+      logger.write_string(UncPrefix)
+      logger.write_string(hostname)
+      logger.write_char(BackSlash)
+      logger.write_string(shared_folder)
+      logger.write_char(BackSlash)
+      prefix_ends_with_sep = true
+    }
+    VolumeLetterRoot(letter) => {
+      logger.write_char(letter)
+      logger.write_string(ColonBackslash)
+      prefix_ends_with_sep = true
+    }
+    VolumeLetter(letter) => {
+      logger.write_char(letter)
+      logger.write_string(":")
+    }
+    None => ()
+  }
   match components {
-    [] => ()
+    [] =>
+      match prefix {
+        None | VolumeLetter(_) =>
+          if trailing_separator {
+            logger.write_string(".\\")
+          } else {
+            logger.write_char('.')
+          }
+        _ => ()
+      }
     [x, .. xs] => {
-      logger.write_string(x.to_owned())
+      if !prefix_ends_with_sep &&
+        !(prefix is None) &&
+        !(prefix is VolumeLetter(_)) {
+        logger.write_char(BackSlash)
+      }
+      logger.write_view(x)
       for component in xs {
         logger.write_char(BackSlash)
-        logger.write_string(component.to_owned())
+        logger.write_view(component)
+      }
+      if trailing_separator {
+        logger.write_char(BackSlash)
       }
     }
   }
 }
 
 ///|
-impl Show for WinPath with output(self, logger) {
+impl Show for WinPath with fn output(self, logger) {
   WinPath::output(self, logger)
 }
 
 ///|
-fn parse_windows_relative_path(
-  s : StringView,
-  start~ : Int,
-  root_eliminate~ : Bool,
-) -> Array[StringView] raise PathError {
-  let mut rest = s
-  let components : Array[StringView] = []
-  let mut start = start
-  for ;; {
-    lexmatch rest with longest {
-      // pattern: <path_component><backslashes>
-      // backslashes elimination
-      ((("[^\\]+" as s) "(\\)+") as all, r) => {
-        match s {
-          "." => ()
-          ".." =>
-            match (components.pop(), root_eliminate) {
-              (Some(".."), _) => {
-                components.push("..")
-                components.push("..")
-              }
-              (None, true) => ()
-              (None, false) => components.push("..")
-              (Some(_), _) => ()
-            }
-          _ => components.push(s)
-        }
-        start += all.char_length()
-        rest = r
-      }
-      // pattern: <dot-dot>
-      "\.\." => {
-        match (components.pop(), root_eliminate) {
-          (Some(".."), _) => {
-            components.push("..")
+fn is_win_sep_at(path : StringView, index : Int32) -> Bool {
+  path.get_char(index) is Some(ch) && is_win_sep(ch)
+}
+
+///|
+fn start_with_win_drive(path : StringView) -> Bool {
+  path is [ch, ':', ..] && ch.is_ascii_alphabetic()
+}
+
+///|
+fn skip_win_separators(path : StringView, start : Int32) -> Int32 {
+  let mut index = start
+  while index < path.length() && is_win_sep_at(path, index) {
+    index += 1
+  }
+  index
+}
+
+///|
+fn find_next_win_sep(path : StringView, start : Int32) -> Int32? {
+  for i in start..<path.length() {
+    guard is_win_sep_at(path, i) else { continue }
+    return Some(i)
+  }
+  None
+}
+
+///|
+fn push_windows_component(
+  components : Array[StringView],
+  component : StringView,
+  allow_above_root~ : Bool,
+) -> Unit {
+  match component {
+    "." => ()
+    ".." =>
+      match components.pop() {
+        Some("..") => {
+          components.push("..")
+          if allow_above_root {
             components.push("..")
           }
-          (None, true) => ()
-          (None, false) => components.push("..")
-          (Some(_), _) => ()
         }
-        break
+        None => if allow_above_root { components.push("..") }
+        Some(_) => ()
       }
-      // pattern: <dot>
-      "\." => break
-      ("[^\\]+" as filename) => {
-        components.push(filename)
-        break
-      }
-      "$" => break
-      _ =>
-        raise PathError(start~, message="Invalid Windows path in relative part")
-    }
+    _ => components.push(component)
   }
+}
+
+///|
+fn parse_windows_components(
+  path : StringView,
+  start : Int32,
+  allow_above_root~ : Bool,
+) -> Array[StringView] {
+  let components : Array[StringView] = []
+  path[start:]
+  .replace_all(old="/", new="\\")
+  .split("\\")
+  .filter(fn(component) { !component.is_empty() })
+  .each(fn(component) {
+    push_windows_component(components, component, allow_above_root~)
+  })
   components
 }
 
 ///|
+fn parse_verbatim_prefixed_path(
+  path : StringView,
+  trailing_separator : Bool,
+) -> WinPath? {
+  guard path.length() >= 4 && path.get_char(2) == Some('?') else { return None }
+  guard is_win_sep_at(path, 3) else { return None }
+  let marker_end = 4
+  let components = parse_windows_components(
+    path,
+    marker_end,
+    allow_above_root=false,
+  )
+  let root_end = component_root_end(path, marker_end)
+  Some({ prefix: VerbatimRoot, trailing_separator, components, root_end, })
+}
 
 ///|
-fn WinPath::parse(path : StringView) -> WinPath raise PathError {
-  lexmatch path with longest {
-    //-----------------------------------------------------------------------------
-    // without <rest_of_path>
-    //-----------------------------------------------------------------------------
-    // this pattern exect match the whole path string
-    // pattern: `\\?\<symlink>`
-    ("\\\\\?\\" ("[^\\]+" as symlink)) =>
-      WinPath::{
-        prefix: VerbatimSymlink(symlink=symlink.to_owned()),
-        components: [],
-      }
-    // this pattern exect match the whole path string
-    // pattern: `\\?\UNC\<hostname>\<shared_folder>`
-    ("\\\\\?UNC\\" ("[^\\]+" as hostname) "\\" ("[^\\]+" as shared_folder)) =>
-      WinPath::{
-        prefix: VerbatimUNC(
-          hostname=hostname.to_owned(),
-          shared_folder=shared_folder.to_owned(),
-        ),
-        components: [],
-      }
-    // this pattern exect match the whole path string
-    // pattern: `\\<hostname>\<shared_folder>`
-    ("\\\\" ("[^\\]+" as hostname) "\\" ("[^\\]+" as shared_folder)) =>
-      WinPath::{
-        prefix: UNC(
-          hostname=hostname.to_owned(),
-          shared_folder=shared_folder.to_owned(),
-        ),
-        components: [],
-      }
-    // this pattern exect match the whole path string
-    // pattern: `\\.\<device>`
-    ("\\\\\.\\" ("[^\\]+" as device)) =>
-      WinPath::{ prefix: DeviceNS(device=device.to_owned()), components: [] }
-    // this pattern exect match the whole path string
-    // pattern: `\\?\<letter>:\`
-    //
-    // backslashes elimination
-    ("\\\\\?\\" ("[a-zA-Z]" as letter) ":(\\)+") =>
-      WinPath::{ prefix: VerbatimVolumeLetterRoot(letter), components: [] }
-    // this pattern exect match the whole path string
-    // pattern: `<letter>:\`
-    // 
-    // backslashes elimination
-    (("[a-zA-Z]" as letter) ":(\\)+") =>
-      WinPath::{ prefix: VolumeLetterRoot(letter), components: [] }
-    // this pattern exect match the whole path string
-    // pattern: `\\?\` followed by relative path components
-    ("\\\\\?\\" "\\|\.\.|\.") =>
-      raise PathError(
-        start=0,
-        message="Invalid Windows path: Verbatim prefix can use for relative path",
-      )
-    // this pattern exect match the whole path string
-    // pattern: `\\?\Volume{<guid>}`
-    ("\\\\\?\\Volume[{]" ("[^}]+" as guid) "[}]") =>
-      WinPath::{ prefix: VerbatimVolumeGUID(guid.to_owned()), components: [] }
-    //-----------------------------------------------------------------------------
-    // with <rest_of_path>
-    //-----------------------------------------------------------------------------
-    // pattern: `\\?\<symlink>\<rest_of_path>`
-    //
-    // backslashes elimination
-    (("\\\\\?\\" ("[^\\]+" as symlink) "(\\)+") as prefix, rest) => {
-      // Warning: won't check the symlink name here
-      let components = parse_windows_relative_path(
-        rest,
-        start=prefix.char_length(),
-        root_eliminate=true,
-      )
-      WinPath::{
-        prefix: VerbatimSymlink(symlink=symlink.to_owned()),
-        components,
-      }
-    }
-    // pattern: `\\?\UNC\<hostname>\<shared_folder>\<rest_of_path>`
-    //
-    // backslashes elimination
-    (
-      (
-        "\\\\\?UNC\\"
-        ("[^\\]+" as hostname)
-        "\\"
-        ("[^\\]+" as shared_folder)
-        "(\\)+"
-      ) as prefix,
-      rest
-    ) => {
-      // Warning: won't check the hostname and shared_folder here
-      let components = parse_windows_relative_path(
-        rest,
-        start=prefix.char_length(),
-        root_eliminate=true,
-      )
-      WinPath::{
-        prefix: VerbatimUNC(
-          hostname=hostname.to_owned(),
-          shared_folder=shared_folder.to_owned(),
-        ),
-        components,
-      }
-    }
-    // pattern: `\\<hostname>\<shared_folder>\<rest_of_path>`
-    //
-    // backslashes elimination
-    (
-      ("\\\\" ("[^\\]+" as hostname) "\\" ("[^\\]+" as shared_folder) "(\\)+") as prefix,
-      rest
-    ) => {
-      // Warning: won't check the hostname and shared_folder here
-      let components = parse_windows_relative_path(
-        rest,
-        start=prefix.char_length(),
-        root_eliminate=true,
-      )
-      WinPath::{
-        prefix: UNC(
-          hostname=hostname.to_owned(),
-          shared_folder=shared_folder.to_owned(),
-        ),
-        components,
-      }
-    }
-    // pattern: `\\?\Volume{<guid>}<rest_of_path>`
-    (("\\\\\?\\Volume[{]" ("[^}]+" as guid) "[}]") as prefix, rest) => {
-      let components = parse_windows_relative_path(
-        rest,
-        start=prefix.char_length(),
-        root_eliminate=true,
-      )
-      WinPath::{ prefix: VerbatimVolumeGUID(guid.to_owned()), components }
-    }
-    // pattern: `\\.\<device>\<rest_of_path>`
-    //
-    // backslashes elimination
-    (("\\\\\.\\" ("[^\\]+" as device) "(\\)+") as prefix, rest) => {
-      // check the device name here
-      let components = parse_windows_relative_path(
-        rest,
-        start=prefix.char_length(),
-        root_eliminate=true,
-      )
-      WinPath::{ prefix: DeviceNS(device=device.to_owned()), components }
-    }
-    // pattern: `\\?\<letter>:\<rest_of_path>`
-    //
-    // backslashes elimination
-    (("\\\\\?\\" ("[a-zA-Z]" as letter) ":(\\)+") as prefix, rest) => {
-      let components = parse_windows_relative_path(
-        rest,
-        start=prefix.char_length(),
-        root_eliminate=true,
-      )
-      WinPath::{ prefix: VerbatimVolumeLetterRoot(letter), components }
-    }
-    ("\\\\\?\\" "\\|\.\.|\.", _) =>
-      // pattern: `\\?\` followed by relative path components
-      raise PathError(
-        start=0,
-        message="Invalid Windows path: Verbatim prefix can use for relative path",
-      )
-    // root path but without derive letter 
-    // syntax: `\<rest_of_path>`
-    // Warning: here doesn't support backslash elimination, 
-    //          because prefix backslashes elimination is conflicted with UNC path format
-    ("\\", rest) => {
-      let components = parse_windows_relative_path(
-        rest,
-        start=1,
-        root_eliminate=true,
-      )
-      WinPath::{ prefix: Root, components }
-    }
+fn parse_device_prefixed_path(
+  path : StringView,
+  trailing_separator : Bool,
+) -> WinPath? {
+  guard path.length() >= 4 && path.get_char(2) == Some('.') else { return None }
+  guard is_win_sep_at(path, 3) else { return None }
+  let part_start = 4
+  let components = parse_windows_components(
+    path,
+    part_start,
+    allow_above_root=false,
+  )
+  let root_end = component_root_end(path, part_start)
+  Some({ prefix: DeviceRoot, trailing_separator, components, root_end, })
+}
 
-    // pattern: `<letter>:\<rest_of_path>`
-    //
-    // backslashes elimination
-    ((("[a-zA-Z]" as letter) ":(\\)+") as prefix, rest) => {
-      let components = parse_windows_relative_path(
-        rest,
-        start=prefix.char_length(),
-        root_eliminate=true,
-      )
-      WinPath::{ prefix: VolumeLetterRoot(letter), components }
-    }
-    // pattern: `<letter>:<rest_of_path>`
-    //
-    // backslashes elimination
-    ((("[a-zA-Z]" as letter) ":") as prefix, rest) => {
-      let components = parse_windows_relative_path(
-        rest,
-        start=prefix.char_length(),
-        root_eliminate=true,
-      )
-      WinPath::{ prefix: VolumeLetter(letter), components }
-    }
+///|
+fn component_root_end(path : StringView, start : Int32) -> Int32 {
+  match find_next_win_sep(path, start) {
+    None => path.length()
+    Some(index) => index + 1
+  }
+}
 
-    // syntax: `<path_component>\<rest_of_path>`
-    // backslashes elimination
-    ("[^a-zA-Z\\][^:][^\\]+(\\)+", _) => {
-      let components = parse_windows_relative_path(
+///|
+fn parse_unc_path(path : StringView, trailing_separator : Bool) -> WinPath? {
+  guard path.length() <= 2 || !is_win_sep_at(path, 2) else { return None }
+  let hostname_start = 2
+  guard hostname_start < path.length() else { return None }
+  match find_next_win_sep(path, hostname_start) {
+    Some(hostname_end) => {
+      let share_start = skip_win_separators(path, hostname_end)
+      guard share_start < path.length() else { return None }
+      let share_end = match find_next_win_sep(path, share_start) {
+        Some(index) => index
+        _ => path.length()
+      }
+      let root_end = share_end + (if share_end < path.length() { 1 } else { 0 })
+      let component_start = {
+        guard share_end < path.length() else { path.length() }
+        skip_win_separators(path, share_end)
+      }
+      let components = parse_windows_components(
         path,
-        start=0,
-        root_eliminate=false,
+        component_start,
+        allow_above_root=false,
       )
-      WinPath::{ prefix: None, components }
+      Some({
+        prefix: UNC(
+          hostname=path[hostname_start:hostname_end].to_owned(),
+          shared_folder=path[share_start:share_end].to_owned(),
+        ),
+        trailing_separator,
+        components,
+        root_end,
+      })
     }
-    // current path 
-    // syntax: `.\<rest_of_path>`
-    // backslashes elimination
-    ("\.(\\)+" as prefix, rest) => {
-      let components = parse_windows_relative_path(
-        rest,
-        start=prefix.char_length(),
-        root_eliminate=false,
-      )
-      WinPath::{ prefix: None, components }
+    _ => None
+  }
+}
+
+///|
+fn WinPath::parse(path : StringView) -> WinPath {
+  let trailing_separator = path.length() > 0 &&
+    is_win_sep_at(path, path.length() - 1)
+  guard path.length() >= 2 && is_win_sep_at(path, 0) && is_win_sep_at(path, 1) else {
+    return parse_drive_root_relative(path, trailing_separator)
+  }
+  match () {
+    _ if parse_verbatim_prefixed_path(path, trailing_separator) is Some(parsed) =>
+      parsed
+    _ if parse_device_prefixed_path(path, trailing_separator) is Some(parsed) =>
+      parsed
+    _ if parse_unc_path(path, trailing_separator) is Some(parsed) => parsed
+    _ => parse_drive_root_relative(path, trailing_separator)
+  }
+}
+
+///|
+fn parse_drive_root_relative(
+  path : StringView,
+  trailing_separator : Bool,
+) -> WinPath {
+  if start_with_win_drive(path) {
+    let letter = path[0:1].get_char(0).unwrap()
+    guard path.length() > 2 && is_win_sep_at(path, 2) else {
+      let components = parse_windows_components(path, 2, allow_above_root=true)
+      return {
+        prefix: VolumeLetter(letter),
+        trailing_separator,
+        components,
+        root_end: 2,
+      }
     }
-    non_prefix_hint_path => {
-      let components = parse_windows_relative_path(
-        non_prefix_hint_path,
-        start=0,
-        root_eliminate=false,
-      )
-      WinPath::{ prefix: None, components }
+    let components = parse_windows_components(
+      path,
+      skip_win_separators(path, 2),
+      allow_above_root=false,
+    )
+    return {
+      prefix: VolumeLetterRoot(letter),
+      trailing_separator,
+      components,
+      root_end: 3,
     }
   }
+  guard path.length() > 0 && is_win_sep_at(path, 0) else {
+    let components = parse_windows_components(path, 0, allow_above_root=true)
+    return { prefix: None, trailing_separator, components, root_end: 0, }
+  }
+  let components = parse_windows_components(
+    path,
+    skip_win_separators(path, 0),
+    allow_above_root=false,
+  )
+  { prefix: Root, trailing_separator, components, root_end: 1, }
 }

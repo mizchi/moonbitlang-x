@@ -18,7 +18,7 @@
 pub const U_REP = '\u{FFFD}'
 
 ///|
-let utf_8_len : ReadOnlyArray[Int] = [
+let utf_8_len : ReadOnlyArray[Int32] = [
   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -54,7 +54,7 @@ let utf_8_len : ReadOnlyArray[Int] = [
 /// inspect(decoder.consume(inputs[2]), content="🐰")
 /// assert_true(decoder.finish().is_empty())
 pub fn decoder(encoding : Encoding) -> Decoder {
-  let i = FixedArray::default()
+  let i = Default::default()
   let i_pos = 0
   let t = FixedArray::make(4, Byte::default())
   let t_len = 0
@@ -65,7 +65,7 @@ pub fn decoder(encoding : Encoding) -> Decoder {
     UTF16LE => Decoder::decode_utf_16le
     UTF16BE => Decoder::decode_utf_16be
   }
-  { i, i_pos, t, t_len, t_need, k }
+  { i, i_pos, t, t_len, t_need, k, }
 }
 
 ///|
@@ -103,17 +103,17 @@ pub fn decoder(encoding : Encoding) -> Decoder {
 pub fn Decoder::decode(
   self : Decoder,
   input : BytesView,
-  stream? : Bool = false,
+  stream~ : Bool = false,
 ) -> String raise Error {
   if input.length() > 0 {
     self.i_cont(input)
   }
   if self.i_rem() == 0 {
-    return String::default()
+    return Default::default()
   }
 
   // TODO: Estimate size_hint based on input and encoding more accurately
-  let builder = StringBuilder::new(size_hint=input.length())
+  let builder = StringBuilder(capacity=input.length())
 
   // drive decoder to decode
   for state = self.decode_() {
@@ -158,8 +158,8 @@ pub fn Decoder::decode(
 ///
 /// ```moonbit check
 /// test {
-///   let decoder = decoder(UTF8)
-///   let buf = StringBuilder::new()
+///   let decoder = @encoding.decoder(UTF8)
+///   let buf = StringBuilder()
 ///   decoder.decode_to(b"Hello", buf)
 ///   inspect(buf.to_string(), content="Hello")
 /// }
@@ -168,7 +168,7 @@ pub fn Decoder::decode_to(
   self : Decoder,
   input : BytesView,
   output : StringBuilder,
-  stream? : Bool = false,
+  stream~ : Bool = false,
 ) -> Unit raise {
   if input.length() > 0 {
     self.i_cont(input)
@@ -269,13 +269,13 @@ pub fn Decoder::finish(self : Decoder) -> String raise Error {
 pub fn Decoder::decode_lossy(
   self : Decoder,
   input : BytesView,
-  stream? : Bool = false,
+  stream~ : Bool = false,
 ) -> String {
   if input.length() > 0 {
     self.i_cont(input)
   }
   if self.i_rem() == 0 {
-    return String::default()
+    return Default::default()
   }
 
   // drive decoder to decode
@@ -309,7 +309,7 @@ pub fn Decoder::decode_lossy_to(
   self : Decoder,
   input : BytesView,
   output : StringBuilder,
-  stream? : Bool = false,
+  stream~ : Bool = false,
 ) -> Unit {
   if input.length() > 0 {
     self.i_cont(input)
@@ -404,30 +404,30 @@ fn Decoder::ret(self : Decoder, k : Cont, v : Decode) -> Decode {
 }
 
 ///|
-fn Decoder::i_rem(self : Decoder) -> Int {
+fn Decoder::i_rem(self : Decoder) -> Int32 {
   self.i.length() - self.i_pos
 }
 
 ///|
-fn Decoder::t_need(self : Decoder, need : Int) -> Unit {
+fn Decoder::t_need(self : Decoder, need : Int32) -> Unit {
   self.t_len = 0
   self.t_need = need
 }
 
 ///|
 fn Decoder::eoi(self : Decoder) -> Unit {
-  self.i = FixedArray::default()
+  self.i = Default::default()
 }
 
 ///|
 fn Decoder::refill(self : Decoder, k : Cont) -> Decode {
   self.eoi()
-  self.ret(k, Decode::Refill(Bytes::from_array(self.t)))
+  self.ret(k, Refill(Bytes::from_array(self.t)))
 }
 
 ///|
 fn t_fill(k : Cont, decoder : Decoder) -> Decode {
-  fn blit(decoder : Decoder, l : Int) -> Unit {
+  fn blit(decoder : Decoder, l : Int32) -> Unit {
     decoder.i.blit_to(
       decoder.t,
       len=l,
@@ -459,7 +459,7 @@ fn t_fill(k : Cont, decoder : Decoder) -> Decode {
 fn Decoder::decode_utf_8(self : Decoder) -> Decode {
   let rem = self.i_rem()
   if rem <= 0 {
-    Decode::End
+    End
   } else {
     let idx = self.i[self.i_pos].to_int()
     let need = utf_8_len[idx]
@@ -489,9 +489,9 @@ fn Decoder::t_decode_utf_8(self : Decoder) -> Decode {
 }
 
 ///|
-fn r_utf_8(bytes : FixedArray[Byte], offset : Int, length : Int) -> Decode {
-  fn uchar(c : Int) {
-    Uchar(Int::unsafe_to_char(c))
+fn r_utf_8(bytes : FixedArray[Byte], offset : Int32, length : Int32) -> Decode {
+  fn uchar(c : Int32) {
+    Uchar(Int32::unsafe_to_char(c))
   }
 
   match length {
@@ -577,7 +577,7 @@ fn r_utf_8(bytes : FixedArray[Byte], offset : Int, length : Int) -> Decode {
 
 ///|
 priv enum UTF16Decode {
-  Hi(Int)
+  Hi(Int32)
   UTF16Malformed(Bytes)
   UTF16Uchar(Char)
 }
@@ -586,7 +586,7 @@ priv enum UTF16Decode {
 fn Decoder::decode_utf_16le(self : Decoder) -> Decode {
   let rem = self.i_rem()
   if rem <= 0 {
-    Decode::End
+    End
   } else if rem < 2 {
     self.t_need(2)
     t_fill(Decoder::t_decode_utf_16le, self)
@@ -630,7 +630,7 @@ fn Decoder::decode_utf_16le_lo(self : Decoder, v : UTF16Decode) -> Decode {
 }
 
 ///|
-fn t_decode_utf_16le_lo(hi : Int, decoder : Decoder) -> Decode {
+fn t_decode_utf_16le_lo(hi : Int32, decoder : Decoder) -> Decode {
   if decoder.t_len < decoder.t_need {
     decoder.ret(
       Decoder::decode_utf_16le,
@@ -643,47 +643,46 @@ fn t_decode_utf_16le_lo(hi : Int, decoder : Decoder) -> Decode {
 
 ///|
 fn r_utf_16_lo(
-  hi : Int,
+  hi : Int32,
   bytes : FixedArray[Byte],
-  offset0 : Int,
-  offset1 : Int,
+  offset0 : Int32,
+  offset1 : Int32,
 ) -> Decode {
   let b0 = bytes[offset0].to_int()
   let b1 = bytes[offset1].to_int()
   let lo = (b0 << 8) | b1
-  if lo < 0xDC00 || lo > 0xDFFF {
-    // NOTE(jinser): only hi malformed, skip lo if lo is illegal
-    //
-    // For example, b"\xD8\x00\x00\x48" (BE)
-    // Since \xD8\x00 is *legal* hi, here will try to parse lo next,
-    // however the whole \xD8\x00\x00\x48 is *illegal* so the result will be a `Malformed[b"\xD8\x00\x00\x48"]`
-    //
-    // But \x00\x48 itself is a *legal* UTF16 code point with a value of `H`,
-    // the ideal result should be: `[Malformed(b"\xD8\x00"), Uchar('H')]`
-    //
-    // > printf '\xD8\x00\x00\x48' | uconv --from-code UTF16BE --to-code UTF8 --from-callback substitute
-    // �H
-    Malformed([bytes[offset0], bytes[offset1]])
-  } else {
-    Uchar(Int::unsafe_to_char(((hi & 0x3FF) << 10) | ((lo & 0x3FF) + 0x10000)))
+  // NOTE(jinser): only hi malformed, skip lo if lo is illegal
+  //
+  // For example, b"\xD8\x00\x00\x48" (BE)
+  // Since \xD8\x00 is *legal* hi, here will try to parse lo next,
+  // however the whole \xD8\x00\x00\x48 is *illegal* so the result will be a `Malformed[b"\xD8\x00\x00\x48"]`
+  //
+  // But \x00\x48 itself is a *legal* UTF16 code point with a value of `H`,
+  // the ideal result should be: `[Malformed(b"\xD8\x00"), Uchar('H')]`
+  //
+  // > printf '\xD8\x00\x00\x48' | uconv --from-code UTF16BE --to-code UTF8 --from-callback substitute
+  // �H
+  match @unicode.utf16_pair_to_char(hi, lo) {
+    Some(ch) => Uchar(ch)
+    _ => Malformed([bytes[offset0], bytes[offset1]])
   }
 }
 
 ///|
 fn r_utf_16(
   bytes : FixedArray[Byte],
-  offset0 : Int,
-  offset1 : Int,
+  offset0 : Int32,
+  offset1 : Int32,
 ) -> UTF16Decode {
   let b0 = bytes[offset0].to_int()
   let b1 = bytes[offset1].to_int()
   let u = (b0 << 8) | b1
-  if u < 0xD800 || u > 0xDFFF {
-    UTF16Uchar(Int::unsafe_to_char(u))
-  } else if u > 0xDBFF {
+  if u.is_leading_surrogate() {
+    Hi(u)
+  } else if u.is_trailing_surrogate() {
     UTF16Malformed(slice(bytes, @cmp.minimum(offset0, offset1), 2))
   } else {
-    Hi(u)
+    UTF16Uchar(Int32::unsafe_to_char(u))
   }
 }
 
@@ -693,7 +692,7 @@ fn r_utf_16(
 fn Decoder::decode_utf_16be(self : Decoder) -> Decode {
   let rem = self.i_rem()
   if rem <= 0 {
-    Decode::End
+    End
   } else if rem < 2 {
     self.t_need(2)
     t_fill(Decoder::t_decode_utf_16be, self)
@@ -742,7 +741,7 @@ fn[T, U, V] curry(f : (T, U) -> V) -> (T) -> (U) -> V {
 }
 
 ///|
-fn t_decode_utf_16be_lo(hi : Int, self : Decoder) -> Decode {
+fn t_decode_utf_16be_lo(hi : Int32, self : Decoder) -> Decode {
   if self.t_len < self.t_need {
     self.ret(
       Decoder::decode_utf_16be,

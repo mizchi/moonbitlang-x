@@ -16,15 +16,21 @@
 #cfg(target="js")
 pub extern "js" fn is_windows() -> Bool =
   #|function () {
-  #|  let process = require("process");
-  #|  return process.platform === "win32"; 
+  #|  return typeof process !== "undefined" && process.platform === "win32";
   #|};
-  #|
 
 ///|
 #cfg(any(target="wasm", target="wasm-gc"))
 pub fn is_windows() -> Bool = "__moonbit_sys_unstable" "is_windows"
 
 ///|
-#cfg(target="native")
-pub extern "C" fn is_windows() -> Bool = "moonbitlang_x_path_is_windows"
+#cfg(all(target="native", platform="windows"))
+pub fn is_windows() -> Bool {
+  true
+}
+
+///|
+#cfg(all(target="native", not(platform="windows")))
+pub fn is_windows() -> Bool {
+  false
+}

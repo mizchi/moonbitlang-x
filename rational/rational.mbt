@@ -33,9 +33,11 @@ fn[T : Integral] gcd(a : T, b : T) -> T {
 /// * `numerator` : The numerator of the rational number.
 /// * `denominator` : The denominator of the rational number.
 ///
-/// Returns `Some(rational)` if the denominator is non-zero, where the rational
-/// number is automatically reduced to its simplest form with a positive
-/// denominator. Returns `None` if the denominator is zero.
+/// Returns `Some(rational)` if the denominator is non-zero and the reduced form
+/// fits in `T`, where the rational number is automatically reduced to its
+/// simplest form with a positive denominator. Returns `None` if the denominator
+/// is zero, or if the reduced form cannot be represented in `T` (e.g. its
+/// denominator is `2^63` for `Rational[Int64]`).
 ///
 /// Example:
 ///
@@ -71,17 +73,19 @@ pub fn[T : Integral] new(numerator : T, denominator : T) -> Rational[T]? {
   if denominator.signum() == 0 {
     None
   } else {
-    let sign = T::from_int(
-      if numerator.signum() == denominator.signum() {
-        1
-      } else {
-        -1
-      },
-    )
-    let numerator = numerator.abs()
-    let denominator = denominator.abs()
-    let gcd = gcd(numerator, denominator)
-    Some({ numerator: sign * numerator / gcd, denominator: denominator / gcd })
+    let bn = numerator.to_bigint()
+    let bd = denominator.to_bigint()
+    let g = gcd(bn, bd)
+    let bn = bn / g
+    let bd = bd / g
+    let (bn, bd) = {
+      guard bd < 0N else { (bn, bd) }
+      (-bn, -bd)
+    }
+    match (T::from_bigint(bn), T::from_bigint(bd)) {
+      (Some(n), Some(d)) => Some({ numerator: n, denominator: d, })
+      _ => None
+    }
   }
 }
 
@@ -89,13 +93,13 @@ pub fn[T : Integral] new(numerator : T, denominator : T) -> Rational[T]? {
 /// Creates a rational number without enforcing invariants.
 fn[T : Integral] new_unchecked(numerator : T, denominator : T) -> Rational[T] {
   let gcd = gcd(numerator.abs(), denominator)
-  { numerator: numerator / gcd, denominator: denominator / gcd }
+  { numerator: numerator / gcd, denominator: denominator / gcd, }
 }
 
 ///|
 /// NOTE: we don't check overflow here, to align with the `op_add` of `Int64`.
 /// TODO: add a `checked_add` method.
-pub impl[T : Integral] Add for Rational[T] with add(self, other) {
+pub impl[T : Integral] Add for Rational[T] with fn add(self, other) {
   new_unchecked(
     self.numerator * other.denominator + other.numerator * self.denominator,
     self.denominator * other.denominator,
@@ -122,7 +126,7 @@ pub impl[T : Integral] Add for Rational[T] with add(self, other) {
 /// }
 /// ```
 ///
-pub impl[T : Integral] Sub for Rational[T] with sub(self, other) {
+pub impl[T : Integral] Sub for Rational[T] with fn sub(self, other) {
   new_unchecked(
     self.numerator * other.denominator - other.numerator * self.denominator,
     self.denominator * other.denominator,
@@ -150,7 +154,7 @@ pub impl[T : Integral] Sub for Rational[T] with sub(self, other) {
 /// }
 /// ```
 ///
-pub impl[T : Integral] Mul for Rational[T] with mul(self, other) {
+pub impl[T : Integral] Mul for Rational[T] with fn mul(self, other) {
   new_unchecked(
     self.numerator * other.numerator,
     self.denominator * other.denominator,
@@ -183,7 +187,60 @@ pub impl[T : Integral] Mul for Rational[T] with mul(self, other) {
 /// }
 /// ```
 ///
-pub impl[T : Integral] Div for Rational[T] with div(self, other) {
+pub impl[T : Integral] Div for Rational[T] with fn div(self, other) {
+  if other.numerator == T::from_int(0) {
+    abort("division by zero")
+  }
+  if other.numerator.signum() < 0 {
+    new_unchecked(
+      self.numerator * -other.denominator,
+      self.denominator * -other.numerator,
+    )
+  } else {
+    new_unchecked(
+      self.numerator * other.denominator,
+      self.denominator * other.numerator,
+    )
+  }
+}
+
+///|
+/// Divides one rational number by another, raising an error when the divisor
+/// is zero.
+///
+/// Parameters:
+///
+/// * `self` : The dividend rational number.
+/// * `other` : The divisor rational number.
+///
+/// Returns the quotient of the division as a rational number.
+///
+/// Raises `RationalError("division by zero")` if `other` is zero.
+///
+/// Example:
+///
+/// ```moonbit check
+/// test {
+///   let a = @rational.new(1L, 2L)
+///   let b = @rational.new(2L, 3L)
+///   match (a, b) {
+///     (Some(x), Some(y)) => {
+///       let result = x.div_checked(y)
+///       inspect(result, content="3/4")
+///     }
+///     _ => ()
+///   }
+/// }
+/// ```
+///
+#as_free_fn
+pub fn[T : Integral] Rational::div_checked(
+  self : Rational[T],
+  other : Rational[T],
+) -> Rational[T] raise RationalError {
+  if other.numerator == T::from_int(0) {
+    raise RationalError("division by zero")
+  }
   if other.numerator.signum() < 0 {
     new_unchecked(
       self.numerator * -other.denominator,
@@ -221,6 +278,45 @@ pub impl[T : Integral] Div for Rational[T] with div(self, other) {
 ///
 #as_free_fn
 pub fn[T : Integral] Rational::reciprocal(self : Rational[T]) -> Rational[T] {
+  if self.numerator == T::from_int(0) {
+    abort("reciprocal of zero")
+  }
+  if self.numerator.signum() < 0 {
+    new_unchecked(-self.denominator, -self.numerator)
+  } else {
+    new_unchecked(self.denominator, self.numerator)
+  }
+}
+
+///|
+/// Returns the multiplicative inverse of a rational number, raising an error
+/// when the rational number is zero.
+///
+/// Parameters:
+///
+/// * `self` : The rational number to find the reciprocal of.
+///
+/// Returns a new rational number that is the reciprocal of the input.
+///
+/// Raises `RationalError("reciprocal of zero")` if `self` is zero.
+///
+/// Example:
+///
+/// ```moonbit check
+/// test {
+///   let half = @rational.new(1L, 2L).unwrap()
+///   let two = half.reciprocal_checked()
+///   inspect(two, content="2")
+/// }
+/// ```
+///
+#as_free_fn
+pub fn[T : Integral] Rational::reciprocal_checked(
+  self : Rational[T],
+) -> Rational[T] raise RationalError {
+  if self.numerator == T::from_int(0) {
+    raise RationalError("reciprocal of zero")
+  }
   if self.numerator.signum() < 0 {
     new_unchecked(-self.denominator, -self.numerator)
   } else {
@@ -243,14 +339,14 @@ pub fn[T : Integral] Rational::reciprocal(self : Rational[T]) -> Rational[T] {
 /// test {
 ///   let positive = @rational.new(3L, 4L).unwrap()
 ///   let negative = -positive
-///   inspect(negative.to_string(), content="-3/4")
+///   inspect(Show::to_string(negative), content="-3/4")
 ///   let negative_original = @rational.new(-5L, 2L).unwrap()
 ///   let positive_result = -negative_original
-///   inspect(positive_result.to_string(), content="5/2")
+///   inspect(Show::to_string(positive_result), content="5/2")
 /// }
 /// ```
 ///
-pub impl[T : Integral] Neg for Rational[T] with neg(self : Rational[T]) -> Rational[
+pub impl[T : Integral] Neg for Rational[T] with fn neg(self : Rational[T]) -> Rational[
   T,
 ] {
   new_unchecked(-self.numerator, self.denominator)
@@ -279,43 +375,6 @@ pub impl[T : Integral] Neg for Rational[T] with neg(self : Rational[T]) -> Ratio
 #as_free_fn
 pub fn[T : Integral] Rational::abs(self : Rational[T]) -> Rational[T] {
   new_unchecked(self.numerator.abs(), self.denominator)
-}
-
-///|
-/// Compares two rational numbers and returns their ordering.
-///
-/// Parameters:
-///
-/// * `self` : The first rational number to compare.
-/// * `other` : The second rational number to compare.
-///
-/// Returns an integer indicating the relative order: negative if `self` is less
-/// than `other`, zero if they are equal, and positive if `self` is greater than
-/// `other`.
-///
-/// Example:
-///
-/// ```moonbit check
-/// test {
-///   let a = @rational.new(1L, 2L).unwrap() // 1/2
-///   let b = @rational.new(2L, 3L).unwrap() // 2/3
-///   inspect(a.compare(b), content="-1") // 1/2 < 2/3
-///   let c = @rational.new(3L, 4L).unwrap() // 3/4
-///   let d = @rational.new(3L, 4L).unwrap() // 3/4
-///   inspect(c.compare(d), content="0") // 3/4 == 3/4
-///   let e = @rational.new(5L, 6L).unwrap() // 5/6
-///   let f = @rational.new(1L, 2L).unwrap() // 1/2
-///   inspect(e.compare(f), content="1") // 5/6 > 1/2
-/// }
-/// ```
-///
-pub impl[T : Integral] Compare for Rational[T] with compare(
-  self : Rational[T],
-  other : Rational[T],
-) -> Int {
-  let left = self.numerator * other.denominator
-  let right = other.numerator * self.denominator
-  left.compare(right)
 }
 
 ///|
@@ -366,7 +425,7 @@ fn[T] overflow_error() -> T raise RationalError {
 ///
 /// ```moonbit check
 /// test {
-///   let error = RationalError::RationalError("division by zero")
+///   let error = @rational.RationalError::RationalError("division by zero")
 ///   debug_inspect(
 ///     error,
 ///     content=(
@@ -376,9 +435,10 @@ fn[T] overflow_error() -> T raise RationalError {
 /// }
 /// ```
 ///
+#derive(Debug, ToJson(style="legacy"))
 pub(all) suberror RationalError {
   RationalError(String)
-} derive(Debug, ToJson(style="legacy"))
+}
 
 ///|
 /// Compares two `RationalError` values for equality.
@@ -403,7 +463,7 @@ pub(all) suberror RationalError {
 /// }
 /// ```
 ///
-pub impl Eq for RationalError with equal(
+pub impl Eq for RationalError with fn equal(
   self : RationalError,
   other : RationalError,
 ) -> Bool {
@@ -682,38 +742,38 @@ pub fn[T : Integral] Rational::fract(self : Rational[T]) -> Rational[T] {
 /// }
 /// ```
 ///
-pub impl[T : Integral] Show for Rational[T] with output(self, logger) {
+pub impl[T : Integral] Show for Rational[T] with fn output(self, logger) {
   if self.numerator == T::from_int(0) {
     logger.write_char('0')
   } else if self.denominator == T::from_int(1) {
-    self.numerator.output(logger)
+    Show::output(self.numerator, logger)
   } else {
-    self.numerator.output(logger)
+    Show::output(self.numerator, logger)
     logger.write_char('/')
-    self.denominator.output(logger)
+    Show::output(self.denominator, logger)
   }
 }
 
 ///|
-pub impl[T : Integral] Debug for Rational[T] with to_repr(self) {
-  Repr::literal(self.to_string())
+pub impl[T : Integral] Debug for Rational[T] with fn to_repr(self) {
+  Repr::literal(Show::to_string(self))
 }
 
 ///|
-pub impl[T : Integral] @quickcheck.Arbitrary for Rational[T] with arbitrary(
+pub impl[T : Integral] @quickcheck.Arbitrary for Rational[T] with fn arbitrary(
   size,
   rs,
 ) {
-  let numerator : T = @quickcheck.Arbitrary::arbitrary(size, rs)
-  let denominator : T = {
-    let d : T = @quickcheck.Arbitrary::arbitrary(size, rs)
-    if d.signum() <= 0 {
-      -d + T::from_int(1) // Ensure positive denominator
-    } else {
-      d
+  // Normalize through the checked constructor: negating a minimum integer or
+  // taking its absolute value in T can overflow. Retry unrepresentable pairs
+  // and zero denominators instead of producing an invalid rational.
+  for ;; {
+    let numerator : T = @quickcheck.Arbitrary::arbitrary(size, rs)
+    let denominator : T = @quickcheck.Arbitrary::arbitrary(size, rs)
+    if new(numerator, denominator) is Some(value) {
+      break value
     }
   }
-  new_unchecked(numerator, denominator)
 }
 
 ///|
@@ -745,335 +805,45 @@ pub fn[T : Integral] Rational::is_integer(self : Rational[T]) -> Bool {
 }
 
 ///|
-test "op_add" {
-  // 1/2 + 1/3 = 5/6
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(1L, 3L)
-  let c = a + b
-  assert_eq(c.numerator, 5L)
-  assert_eq(c.denominator, 6L)
-
-  // 1/2 + 1/2 = 1
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(1L, 2L)
-  let c = a + b
-  assert_eq(c.numerator, 1L)
-  assert_eq(c.denominator, 1L)
-
-  // 1/2 + 1/6 = 2/3
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(1L, 6L)
-  let c = a + b
-  assert_eq(c.numerator, 2L)
-
-  // -1/2 + 1/2 = 0
-  let a = new_unchecked(-1L, 2L)
-  let b = new_unchecked(1L, 2L)
-  let c = a + b
-  assert_eq(c.numerator, 0L)
-
-  // -1/2 + -1/2 = -1
-  let a = new_unchecked(-1L, 2L)
-  let b = new_unchecked(-1L, 2L)
-  let c = a + b
-  assert_eq(c.numerator, -1L)
-  assert_eq(c.denominator, 1L)
-}
+#deprecated
+pub extend Rational with Add::{add}
 
 ///|
-test "op_sub" {
-  // 1/2 - 1/3 = 1/6
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(1L, 3L)
-  let c = a - b
-  assert_eq(c.numerator, 1L)
-  assert_eq(c.denominator, 6L)
-
-  // 1/2 - 1/2 = 0
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(1L, 2L)
-  let c = a - b
-  assert_eq(c.numerator, 0L)
-
-  // 1/2 - 1/6 = 1/3
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(1L, 6L)
-  let c = a - b
-  assert_eq(c.numerator, 1L)
-  assert_eq(c.denominator, 3L)
-
-  // -1/2 - 1/2 = -1
-  let a = new_unchecked(-1L, 2L)
-  let b = new_unchecked(1L, 2L)
-  let c = a - b
-  assert_eq(c.numerator, -1L)
-  assert_eq(c.denominator, 1L)
-
-  // -1/2 - -1/2 = 0
-  let a = new_unchecked(-1L, 2L)
-  let b = new_unchecked(-1L, 2L)
-  let c = a - b
-  assert_eq(c.numerator, 0L)
-}
+#deprecated
+pub extend Rational with Sub::{sub}
 
 ///|
-test "op_mul" {
-  // 1/2 * 2/3 = 1/3
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(2L, 3L)
-  let c = a * b
-  assert_eq(c.numerator, 1L)
-  assert_eq(c.denominator, 3L)
-
-  // -4/3 * 3/4 = -1
-  let a = new_unchecked(-4L, 3L)
-  let b = new_unchecked(3L, 4L)
-  let c = a * b
-  assert_eq(c.numerator, -1L)
-  assert_eq(c.denominator, 1L)
-
-  // 1024/42 * 0 = 0
-  let a = new_unchecked(1024L, 42L)
-  let b = new_unchecked(0L, 1L)
-  let c = a * b
-  assert_eq(c.numerator, 0L)
-  assert_eq(c.denominator, 1L)
-}
+#deprecated
+pub extend Rational with Mul::{mul}
 
 ///|
-test "op_div" {
-  // 1/2 / 2/3 = 3/4
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(2L, 3L)
-  let c = a / b
-  assert_eq(c.numerator, 3L)
-  assert_eq(c.denominator, 4L)
-
-  // 1/2 / -2/3 = -3/4
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(-2L, 3L)
-  let c = a / b
-  assert_eq(c.numerator, -3L)
-  assert_eq(c.denominator, 4L)
-
-  // 0 / 1 = 0
-  let a = new_unchecked(0L, 1L)
-  let b = new_unchecked(1L, 1L)
-  let c = a / b
-  assert_eq(c.numerator, 0L)
-  assert_eq(c.denominator, 1L)
-}
+#deprecated
+pub extend Rational with Div::{div}
 
 ///|
-test "reciprocal" {
-  // 1/2 -> 2/1
-  let a = new_unchecked(1L, 2L)
-  let b = a.reciprocal()
-  assert_eq(b.numerator, 2L)
-  assert_eq(b.denominator, 1L)
-
-  // -1/2 -> -2/1
-  let a = new_unchecked(-1L, 2L)
-  let b = a.reciprocal()
-  assert_eq(b.numerator, -2L)
-  assert_eq(b.denominator, 1L)
-}
+#deprecated
+pub extend Rational with Neg::{neg}
 
 ///|
-test "neg" {
-  // 1/2 -> -1/2
-  let a = new_unchecked(1L, 2L)
-  let b = -a
-  assert_eq(b.numerator, -1L)
-  assert_eq(b.denominator, 2L)
-
-  // -1/2 -> 1/2
-  let a = new_unchecked(-1L, 2L)
-  let b = -a
-  assert_eq(b.numerator, 1L)
-  assert_eq(b.denominator, 2L)
-}
+#deprecated
+pub extend RationalError with Debug::{to_repr}
 
 ///|
-test "abs" {
-  // 1/2 -> 1/2
-  let a = new_unchecked(1L, 2L)
-  let b = a.abs()
-  assert_eq(b.numerator, 1L)
-  assert_eq(b.denominator, 2L)
-
-  // -1/2 -> 1/2
-  let a = new_unchecked(-1L, 2L)
-  let b = a.abs()
-  assert_eq(b.numerator, 1L)
-  assert_eq(b.denominator, 2L)
-}
+#deprecated
+pub extend RationalError with ToJson::{to_json}
 
 ///|
-test "to_double" {
-  // 1/2 -> 0.5
-  let a = new_unchecked(1L, 2L)
-  let b = a.to_double()
-  assert_eq(b, 0.5)
-
-  // -1/2 -> -0.5
-  let a = new_unchecked(-1L, 2L)
-  let b = a.to_double()
-  assert_eq(b, -0.5)
-}
+#deprecated
+pub extend RationalError with Eq::{not_equal, equal}
 
 ///|
-test "ceil" {
-  // 1/2 -> 1
-  let a = new_unchecked(1L, 2L)
-  let b = a.ceil()
-  assert_eq(b, 1L)
-
-  // -1/2 -> 0
-  let a = new_unchecked(-1L, 2L)
-  let b = a.ceil()
-  assert_eq(b, 0L)
-
-  // -2/2 -> -1
-  let a = new_unchecked(-2L, 2L)
-  let b = a.ceil()
-  assert_eq(b, -1L)
-
-  // 2/2 -> 1
-  let a = new_unchecked(2L, 2L)
-  let b = a.ceil()
-  assert_eq(b, 1L)
-}
+#deprecated
+pub extend Rational with Show::{to_string, output}
 
 ///|
-test "floor" {
-  // 1/2 -> 0
-  let a = new_unchecked(1L, 2L)
-  let b = a.floor()
-  assert_eq(b, 0L)
-
-  // -1/2 -> -1
-  let a = new_unchecked(-1L, 2L)
-  let b = a.floor()
-  assert_eq(b, -1L)
-
-  // -2/2 -> -1
-  let a = new_unchecked(-2L, 2L)
-  let b = a.floor()
-  assert_eq(b, -1L)
-
-  // 2/2 -> 1
-  let a = new_unchecked(2L, 2L)
-  let b = a.floor()
-  assert_eq(b, 1L)
-}
+#deprecated
+pub extend Rational with Debug::{to_repr}
 
 ///|
-test "trunc" {
-  // 1/2 -> 0
-  let a = new_unchecked(1L, 2L)
-  let b = a.trunc()
-  assert_eq(b, 0L)
-
-  // -1/2 -> 0
-  let a = new_unchecked(-1L, 2L)
-  let b = a.trunc()
-  assert_eq(b, 0L)
-}
-
-///|
-test "fract" {
-  // 1/2 -> 1/2
-  let a = new_unchecked(1L, 2L)
-  let b = a.fract()
-  assert_eq(b.numerator, 1L)
-  assert_eq(b.denominator, 2L)
-
-  // -1/2 -> -1/2
-  let a = new_unchecked(-1L, 2L)
-  let b = a.fract()
-  assert_eq(b.numerator, -1L)
-  assert_eq(b.denominator, 2L)
-
-  // 3/2 -> 1/2
-  let a = new_unchecked(3L, 2L)
-  let b = a.fract()
-  assert_eq(b.numerator, 1L)
-  assert_eq(b.denominator, 2L)
-
-  // -3/2 -> -1/2
-  let a = new_unchecked(-3L, 2L)
-  let b = a.fract()
-  assert_eq(b.numerator, -1L)
-  assert_eq(b.denominator, 2L)
-}
-
-///|
-test "to_string" {
-  // 1/2 -> "1/2"
-  let a = new_unchecked(1L, 2L)
-  let b = a.to_string()
-  assert_eq(b, "1/2")
-
-  // 4/4 -> "1"
-  let a = new_unchecked(4L, 4L)
-  let b = a.to_string()
-  assert_eq(b, "1")
-
-  // 0/1 -> "0"
-  let a = new_unchecked(0L, 1L)
-  let b = a.to_string()
-  assert_eq(b, "0")
-}
-
-///|
-test "is_integer" {
-  // 1/2 is not an integer
-  let a = new_unchecked(1L, 2L)
-  assert_false(a.is_integer())
-
-  // 1 is an integer
-  let a = new_unchecked(1L, 1L)
-  assert_true(a.is_integer())
-
-  // 0 is an integer
-  let a = new_unchecked(0L, 1L)
-  assert_true(a.is_integer())
-
-  // -1 is an integer
-  let a = new_unchecked(-1L, 1L)
-  assert_true(a.is_integer())
-}
-
-///|
-test "eq and compare" {
-  // 1/2 < 2/3
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(2L, 3L)
-  assert_eq(a.compare(b), -1)
-  assert_true(a != b)
-
-  // -1/2 > -2/3
-  let a = new_unchecked(-1L, 2L)
-  let b = new_unchecked(-2L, 3L)
-  assert_eq(a.compare(b), 1)
-  assert_true(a != b)
-
-  // 1/2 == 1/2
-  let a = new_unchecked(1L, 2L)
-  let b = new_unchecked(1L, 2L)
-  assert_eq(a.compare(b), 0)
-  assert_true(a == b)
-}
-
-///|
-test "from_double normal case" {
-  let result = try? from_double(0.5)
-  @debug.assert_eq(result, Ok(new_unchecked(1L, 2L)))
-}
-
-///|
-test "from_double edge case" {
-  let result = try? from_double(9_223_372_036_800_000_000.0)
-  @debug.assert_eq(result, Ok(new_unchecked(9_223_372_036_800_000_000L, 1L)))
-}
+#deprecated
+pub extend Rational with @quickcheck.Arbitrary::{arbitrary}

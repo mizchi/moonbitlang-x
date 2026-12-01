@@ -1,0 +1,3 @@
+# Package the pinned TZif inputs, their generated bindings, and fixture tests.
+# Direct archive checks can run dev_build; consumers that disable prebuild
+# still need the generated bindings. This overrides the source .gitignore.

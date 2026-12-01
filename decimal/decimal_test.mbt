@@ -77,6 +77,7 @@ test "decimal_string_conversion" {
     None => fail("Failed to parse")
   }
   inspect(d1.to_string(), content="123.45")
+  debug_inspect(d1, content="{ coefficient: 12345, scale: 2 }")
   let d2 = match @decimal.Decimal::from_string("0.001") {
     Some(d) => d
     None => fail("Failed to parse")
@@ -282,7 +283,7 @@ test "decimal_properties" {
   inspect(abs_d2.to_string(), content="67.89")
 
   // Test neg
-  let neg_d1 = d1.neg()
+  let neg_d1 = Neg::neg(d1)
   inspect(neg_d1.to_string(), content="-123.45")
 }
 
@@ -408,7 +409,7 @@ test "decimal_json_serialization" {
   }
 
   // Test to_json
-  let json = d.to_json()
+  let json = ToJson::to_json(d)
   debug_inspect(
     json,
     content=(
@@ -474,4 +475,19 @@ test "decimal_normalization" {
   inspect(d3.to_string(), content="0")
   inspect(d3.coefficient(), content="0")
   inspect(d3.scale(), content="0")
+}
+
+///|
+test "decimal_from_json_non_string_error" {
+  try {
+    let _ : @decimal.Decimal = @json.from_json(Json::number(1))
+    fail("expected JsonDecodeError")
+  } catch {
+    @json.JsonDecodeError((_, msg)) =>
+      inspect(
+        msg,
+        content="Decimal::from_json: expected string representation Number(1)",
+      )
+    _ => fail("unexpected error")
+  }
 }

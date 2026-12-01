@@ -14,39 +14,14 @@
 
 ///|
 priv struct ParseContext {
-  mut offset : Int
+  mut offset : Int32
   input : String
-  end_offset : Int
+  end_offset : Int32
 }
 
 ///|
 fn ParseContext::make(input : String) -> ParseContext {
-  { offset: 0, input, end_offset: input.length() }
-}
-
-///|
-priv struct CharClass(Array[(Char, Char)])
-
-///|
-fn CharClass::of(array : Array[(Char, Char)]) -> CharClass {
-  CharClass(array)
-}
-
-///|
-fn CharClass::contains(self : CharClass, c : Char) -> Bool {
-  for left = 0, right = self.0.length(); left < right; {
-    let middle = (left + right) / 2
-    let (min, max) = self.0[middle]
-    if c < min {
-      continue left, middle
-    } else if c > max {
-      continue middle + 1, right
-    } else {
-      break true
-    }
-  } nobreak {
-    false
-  }
+  { offset: 0, input, end_offset: input.length(), }
 }
 
 ///|

@@ -13,19 +13,21 @@
 // limitations under the License.
 
 ///|
+#derive(Eq, Debug)
 pub(all) struct Position {
-  line : Int // 1-based
-  column : Int // 0-based
-} derive(Eq, Debug)
+  line : Int32 // 1-based
+  column : Int32 // 0-based
+}
 
 ///|
+#derive(Eq, Debug)
 pub(all) enum ParseErrorData {
   NoValidToken(Position)
   InvalidChar(Position, Char)
   InvalidEof
   InvalidNumber(Position, String)
   InvalidIdentEscape(Position)
-} derive(Eq)
+}
 
 ///|
 pub(all) suberror ParseError {
@@ -40,24 +42,48 @@ fn[X] parse_error(data : ParseErrorData) -> X raise ParseError {
 ///|
 pub fn ParseError::to_string(self : ParseError) -> String {
   match self {
-    ParseError(NoValidToken({ line, column })) =>
+    ParseError(NoValidToken({ line, column, })) =>
       "No valid token at line \{line}, column \{column}"
-    ParseError(InvalidChar({ line, column }, c)) =>
+    ParseError(InvalidChar({ line, column, }, c)) =>
       "Invalid character \{c} at line \{line}, column \{column}"
     ParseError(InvalidEof) => "Unexpected end of file"
-    ParseError(InvalidNumber({ line, column }, s)) =>
+    ParseError(InvalidNumber({ line, column, }, s)) =>
       "Invalid number \{s} at line \{line}, column \{column}"
-    ParseError(InvalidIdentEscape({ line, column })) =>
+    ParseError(InvalidIdentEscape({ line, column, })) =>
       "Invalid escape sequence in identifier at line \{line}, column \{column}"
   }
 }
 
 ///|
-pub impl Show for ParseError with output(self : ParseError, logger : &Logger) -> Unit {
+pub impl Show for ParseError with fn output(self : ParseError, logger : &Logger) -> Unit {
   logger.write_string(ParseError::to_string(self))
 }
 
 ///|
-pub impl Debug for ParseError with to_repr(self : ParseError) -> Repr {
+pub impl Debug for ParseError with fn to_repr(self : ParseError) -> Repr {
   Repr::literal(self.to_string())
 }
+
+///|
+#deprecated
+pub extend Position with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend Position with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend ParseErrorData with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend ParseErrorData with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend ParseError with Show::{output}
+
+///|
+#deprecated
+pub extend ParseError with Debug::{to_repr}

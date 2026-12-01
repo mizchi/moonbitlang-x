@@ -45,9 +45,10 @@
 /// }
 /// ```
 ///
+#derive(Debug)
 pub struct Decimal {
   coefficient : @bigint.BigInt
-  scale : Int
+  scale : Int32
 }
 
 ///|
@@ -74,19 +75,19 @@ pub let max_scale = 28
 /// }
 /// ```
 ///
-pub fn Decimal::new(coefficient : @bigint.BigInt, scale : Int) -> Decimal? {
+pub fn Decimal::new(coefficient : @bigint.BigInt, scale : Int32) -> Decimal? {
   if scale < 0 || scale > max_scale {
     None
   } else {
-    Some(normalize({ coefficient, scale }))
+    Some(normalize({ coefficient, scale, }))
   }
 }
 
 ///|
 /// Creates a decimal from a coefficient and scale without validation.
 /// Used internally for performance-critical operations.
-fn new_unchecked(coefficient : @bigint.BigInt, scale : Int) -> Decimal {
-  { coefficient, scale }
+fn new_unchecked(coefficient : @bigint.BigInt, scale : Int32) -> Decimal {
+  { coefficient, scale, }
 }
 
 ///|
@@ -94,7 +95,7 @@ fn new_unchecked(coefficient : @bigint.BigInt, scale : Int) -> Decimal {
 /// and adjusting the scale accordingly.
 fn normalize(d : Decimal) -> Decimal {
   if d.coefficient.is_zero() {
-    { coefficient: 0N, scale: 0 }
+    { coefficient: 0N, scale: 0, }
   } else {
     let mut coefficient = d.coefficient
     let mut scale = d.scale
@@ -104,7 +105,7 @@ fn normalize(d : Decimal) -> Decimal {
       coefficient = coefficient / 10N
       scale = scale - 1
     }
-    { coefficient, scale }
+    { coefficient, scale, }
   }
 }
 
@@ -139,11 +140,11 @@ fn parse_decimal_string(s : String) -> Decimal? {
     return None
   }
   let (sign, s) = if s.has_prefix("-") {
-    (-1, s.view(start_offset=1))
+    (-1, s.clamped_view(start=1))
   } else if s.has_prefix("+") {
-    (1, s.view(start_offset=1))
+    (1, s.clamped_view(start=1))
   } else {
-    (1, s.view())
+    (1, s[:])
   }
   if s.is_empty() {
     return None
@@ -152,8 +153,8 @@ fn parse_decimal_string(s : String) -> Decimal? {
   // Find decimal point
   let dot_index = s.find(".")
   let (integer_part, fractional_part) = match dot_index {
-    Some(i) => (s.view(end_offset=i), s.view(start_offset=i + 1))
-    None => (s, "".view())
+    Some(i) => (s.clamped_view(end=i), s.clamped_view(start=i + 1))
+    None => (s, ""[:])
   }
 
   // Validate parts - at least one part must be non-empty
@@ -173,7 +174,7 @@ fn parse_decimal_string(s : String) -> Decimal? {
   let coefficient = if integer_part.is_empty() {
     0N
   } else {
-    @bigint.BigInt::from_string(integer_part.to_owned())
+    try! @string.parse_bigint(integer_part)
   }
 
   // Parse fractional part
@@ -184,7 +185,7 @@ fn parse_decimal_string(s : String) -> Decimal? {
   let fractional_coefficient = if fractional_part.is_empty() {
     0N
   } else {
-    @bigint.BigInt::from_string(fractional_part.to_owned())
+    try! @string.parse_bigint(fractional_part)
   }
 
   // Combine parts
@@ -226,8 +227,8 @@ fn is_digit_string(s : StringView) -> Bool {
 /// }
 /// ```
 ///
-pub fn Decimal::from_int(n : Int) -> Decimal {
-  { coefficient: @bigint.BigInt::from_int(n), scale: 0 }
+pub fn Decimal::from_int(n : Int32) -> Decimal {
+  { coefficient: @bigint.BigInt::from_int(n), scale: 0, }
 }
 
 ///|
@@ -247,7 +248,7 @@ pub fn Decimal::from_int(n : Int) -> Decimal {
 /// ```
 ///
 pub fn Decimal::from_bigint(n : @bigint.BigInt) -> Decimal {
-  { coefficient: n, scale: 0 }
+  { coefficient: n, scale: 0, }
 }
 
 ///|
@@ -270,7 +271,7 @@ pub fn Decimal::from_bigint(n : @bigint.BigInt) -> Decimal {
 /// }
 /// ```
 ///
-pub fn Decimal::from_double(d : Double, precision : Int) -> Decimal? {
+pub fn Decimal::from_double(d : Double, precision : Int32) -> Decimal? {
   if d.is_nan() {
     return None
   }
@@ -312,9 +313,9 @@ pub fn Decimal::to_string(self : Decimal) -> String {
     let coeff_str = self.coefficient.to_string()
     let is_negative = coeff_str.has_prefix("-")
     let abs_coeff = if is_negative {
-      coeff_str.view(start_offset=1)
+      coeff_str.clamped_view(start=1)
     } else {
-      coeff_str.view()
+      coeff_str[:]
     }
     if self.scale == 0 {
       coeff_str
@@ -322,11 +323,11 @@ pub fn Decimal::to_string(self : Decimal) -> String {
       // Need leading zeros
       let leading_zeros = "0".repeat(self.scale - abs_coeff.length() + 1)
       let with_zeros = leading_zeros + abs_coeff.to_owned()
-      let integer_part = with_zeros.view(
-        end_offset=with_zeros.length() - self.scale,
+      let integer_part = with_zeros.clamped_view(
+        end=with_zeros.length() - self.scale,
       )
-      let fractional_part = with_zeros.view(
-        start_offset=with_zeros.length() - self.scale,
+      let fractional_part = with_zeros.clamped_view(
+        start=with_zeros.length() - self.scale,
       )
       let result = integer_part.to_owned() + "." + fractional_part.to_owned()
       if is_negative {
@@ -336,11 +337,11 @@ pub fn Decimal::to_string(self : Decimal) -> String {
       }
     } else {
       // Insert decimal point
-      let integer_part = abs_coeff.view(
-        end_offset=abs_coeff.length() - self.scale,
+      let integer_part = abs_coeff.clamped_view(
+        end=abs_coeff.length() - self.scale,
       )
-      let fractional_part = abs_coeff.view(
-        start_offset=abs_coeff.length() - self.scale,
+      let fractional_part = abs_coeff.clamped_view(
+        start=abs_coeff.length() - self.scale,
       )
       let result = integer_part.to_owned() + "." + fractional_part.to_owned()
       if is_negative {
@@ -372,7 +373,7 @@ pub fn Decimal::to_double(self : Decimal) -> Double {
   if self.is_zero() {
     0.0
   } else {
-    let coeff_double = @string.parse_double(self.coefficient.to_string().view()) catch {
+    let coeff_double = @string.parse_double(self.coefficient.to_string()[:]) catch {
       _ => 0.0 // Fallback to 0.0 if parsing fails
     }
     let divisor = @math.pow(10.0, self.scale.to_double())
@@ -396,7 +397,7 @@ pub fn Decimal::to_double(self : Decimal) -> Double {
 /// }
 /// ```
 ///
-pub fn Decimal::to_int(self : Decimal) -> Int? {
+pub fn Decimal::to_int(self : Decimal) -> Int32? {
   if self.scale == 0 {
     Some(self.coefficient.to_int())
   } else {
@@ -436,19 +437,19 @@ pub fn Decimal::to_bigint(self : Decimal) -> @bigint.BigInt {
 ///|
 /// Returns the zero decimal value.
 pub fn zero() -> Decimal {
-  { coefficient: 0N, scale: 0 }
+  { coefficient: 0N, scale: 0, }
 }
 
 ///|
 /// Returns the one decimal value.
 pub fn one() -> Decimal {
-  { coefficient: 1N, scale: 0 }
+  { coefficient: 1N, scale: 0, }
 }
 
 ///|
 /// Returns the negative one decimal value.
 pub fn neg_one() -> Decimal {
-  { coefficient: -1N, scale: 0 }
+  { coefficient: -1N, scale: 0, }
 }
 
 ///|
@@ -471,7 +472,7 @@ pub fn Decimal::is_negative(self : Decimal) -> Bool {
 
 ///|
 /// Returns the sign of the decimal: -1, 0, or 1.
-pub fn Decimal::signum(self : Decimal) -> Int {
+pub fn Decimal::signum(self : Decimal) -> Int32 {
   if self.coefficient.is_zero() {
     0
   } else if self.coefficient > 0N {
@@ -485,7 +486,7 @@ pub fn Decimal::signum(self : Decimal) -> Int {
 /// Returns the absolute value of the decimal.
 pub fn Decimal::abs(self : Decimal) -> Decimal {
   if self.coefficient < 0N {
-    { coefficient: -self.coefficient, scale: self.scale }
+    { coefficient: -self.coefficient, scale: self.scale, }
   } else {
     self
   }
@@ -499,7 +500,7 @@ pub fn Decimal::coefficient(self : Decimal) -> @bigint.BigInt {
 
 ///|
 /// Returns the scale (number of decimal places) of the decimal.
-pub fn Decimal::scale(self : Decimal) -> Int {
+pub fn Decimal::scale(self : Decimal) -> Int32 {
   self.scale
 }
 
@@ -527,7 +528,7 @@ pub fn Decimal::scale(self : Decimal) -> Int {
 /// }
 /// ```
 ///
-pub fn Decimal::round(self : Decimal, places : Int) -> Decimal? {
+pub fn Decimal::round(self : Decimal, places : Int32) -> Decimal? {
   if places < 0 || places > max_scale {
     return None
   }
@@ -573,7 +574,7 @@ pub fn Decimal::round(self : Decimal, places : Int) -> Decimal? {
 /// }
 /// ```
 ///
-pub fn Decimal::truncate(self : Decimal, places : Int) -> Decimal? {
+pub fn Decimal::truncate(self : Decimal, places : Int32) -> Decimal? {
   if places < 0 || places > max_scale {
     return None
   }
@@ -613,7 +614,7 @@ pub fn Decimal::truncate(self : Decimal, places : Int) -> Decimal? {
 /// }
 /// ```
 ///
-pub fn Decimal::scale_to(self : Decimal, new_scale : Int) -> Decimal? {
+pub fn Decimal::scale_to(self : Decimal, new_scale : Int32) -> Decimal? {
   if new_scale < 0 || new_scale > max_scale {
     return None
   }
@@ -626,7 +627,7 @@ pub fn Decimal::scale_to(self : Decimal, new_scale : Int) -> Decimal? {
       @bigint.BigInt::from_int(scale_diff),
     )
     let new_coeff = self.coefficient * multiplier
-    Some({ coefficient: new_coeff, scale: new_scale })
+    Some({ coefficient: new_coeff, scale: new_scale, })
   } else {
     // Remove digits (truncate)
     let scale_diff = self.scale - new_scale
@@ -634,21 +635,21 @@ pub fn Decimal::scale_to(self : Decimal, new_scale : Int) -> Decimal? {
       @bigint.BigInt::from_int(scale_diff),
     )
     let new_coeff = self.coefficient / divisor
-    Some({ coefficient: new_coeff, scale: new_scale })
+    Some({ coefficient: new_coeff, scale: new_scale, })
   }
 }
 
 ///|
 /// Returns the default value (zero) for Decimal.
-pub impl Default for Decimal with default() {
+pub impl Default for Decimal with fn default() {
   zero()
 }
 
 ///|
 /// Tests equality between two decimals.
-pub impl Eq for Decimal with equal(self : Decimal, other : Decimal) -> Bool {
+pub impl Eq for Decimal with fn equal(self : Decimal, other : Decimal) -> Bool {
   // Normalize both decimals to the same scale for comparison
-  let max_scale = Int::max(self.scale, other.scale)
+  let max_scale = Int32::max(self.scale, other.scale)
   match (self.scale_to(max_scale), other.scale_to(max_scale)) {
     (Some(self_scaled), Some(other_scaled)) =>
       self_scaled.coefficient == other_scaled.coefficient
@@ -658,9 +659,9 @@ pub impl Eq for Decimal with equal(self : Decimal, other : Decimal) -> Bool {
 
 ///|
 /// Compares two decimals and returns their relative order.
-pub impl Compare for Decimal with compare(self : Decimal, other : Decimal) -> Int {
+pub impl Compare for Decimal with fn compare(self : Decimal, other : Decimal) -> Int32 {
   // Normalize both decimals to the same scale for comparison
-  let max_scale = Int::max(self.scale, other.scale)
+  let max_scale = Int32::max(self.scale, other.scale)
   match (self.scale_to(max_scale), other.scale_to(max_scale)) {
     (Some(self_scaled), Some(other_scaled)) =>
       self_scaled.coefficient.compare(other_scaled.coefficient)
@@ -670,9 +671,9 @@ pub impl Compare for Decimal with compare(self : Decimal, other : Decimal) -> In
 
 ///|
 /// Adds two decimals.
-pub impl Add for Decimal with add(self : Decimal, other : Decimal) -> Decimal {
+pub impl Add for Decimal with fn add(self : Decimal, other : Decimal) -> Decimal {
   // Normalize both decimals to the same scale
-  let max_scale = Int::max(self.scale, other.scale)
+  let max_scale = Int32::max(self.scale, other.scale)
   match (self.scale_to(max_scale), other.scale_to(max_scale)) {
     (Some(self_scaled), Some(other_scaled)) =>
       new_unchecked(
@@ -685,9 +686,9 @@ pub impl Add for Decimal with add(self : Decimal, other : Decimal) -> Decimal {
 
 ///|
 /// Subtracts one decimal from another.
-pub impl Sub for Decimal with sub(self : Decimal, other : Decimal) -> Decimal {
+pub impl Sub for Decimal with fn sub(self : Decimal, other : Decimal) -> Decimal {
   // Normalize both decimals to the same scale
-  let max_scale = Int::max(self.scale, other.scale)
+  let max_scale = Int32::max(self.scale, other.scale)
   match (self.scale_to(max_scale), other.scale_to(max_scale)) {
     (Some(self_scaled), Some(other_scaled)) =>
       new_unchecked(
@@ -700,7 +701,7 @@ pub impl Sub for Decimal with sub(self : Decimal, other : Decimal) -> Decimal {
 
 ///|
 /// Multiplies two decimals.
-pub impl Mul for Decimal with mul(self : Decimal, other : Decimal) -> Decimal {
+pub impl Mul for Decimal with fn mul(self : Decimal, other : Decimal) -> Decimal {
   let new_coeff = self.coefficient * other.coefficient
   let new_scale = self.scale + other.scale
 
@@ -720,7 +721,7 @@ pub impl Mul for Decimal with mul(self : Decimal, other : Decimal) -> Decimal {
 
 ///|
 /// Implements division with maximum precision.
-pub impl Div for Decimal with div(self : Decimal, other : Decimal) -> Decimal {
+pub impl Div for Decimal with fn div(self : Decimal, other : Decimal) -> Decimal {
   if other.is_zero() {
     abort("Division by zero")
   }
@@ -728,7 +729,7 @@ pub impl Div for Decimal with div(self : Decimal, other : Decimal) -> Decimal {
   // Scale up the dividend to get maximum precision
   let scale_diff = max_scale - self.scale + other.scale
   let multiplier = @bigint.BigInt::from_int(10).pow(
-    @bigint.BigInt::from_int(Int::max(0, scale_diff)),
+    @bigint.BigInt::from_int(Int32::max(0, scale_diff)),
   )
   let scaled_dividend = self.coefficient * multiplier
   let quotient = scaled_dividend / other.coefficient
@@ -737,35 +738,38 @@ pub impl Div for Decimal with div(self : Decimal, other : Decimal) -> Decimal {
 
 ///|
 /// Returns the negation of the decimal.
-pub impl Neg for Decimal with neg(self : Decimal) -> Decimal {
-  { coefficient: -self.coefficient, scale: self.scale }
+pub impl Neg for Decimal with fn neg(self : Decimal) -> Decimal {
+  { coefficient: -self.coefficient, scale: self.scale, }
 }
 
 ///|
 /// Converts the decimal to its string representation.
-pub impl Show for Decimal with output(self, logger) {
+pub impl Show for Decimal with fn output(self, logger) {
   logger.write_string(self.to_string())
 }
 
 ///|
 /// Converts a decimal to its JSON representation as a string.
-pub impl ToJson for Decimal with to_json(self : Decimal) -> Json {
+pub impl ToJson for Decimal with fn to_json(self : Decimal) -> Json {
   Json::string(self.to_string())
 }
 
 ///|
 /// Creates a decimal from its JSON representation.
-pub impl @json.FromJson for Decimal with from_json(json, path) {
+pub impl @json.FromJson for Decimal with fn from_json(json, path) {
   guard json is String(s) else {
-    raise @json.JsonDecodeError(
-      (path, "Decimal::from_json: expected string representation"),
+    raise JsonDecodeError(
+      (
+        path,
+        "Decimal::from_json: expected string representation \{@debug.repr(json)}",
+      ),
     )
   }
   let result = Decimal::from_string(s)
   match result {
     Some(d) => d
     None =>
-      raise @json.JsonDecodeError(
+      raise JsonDecodeError(
         (path, "Decimal::from_json: invalid decimal string"),
       )
   }
@@ -773,15 +777,71 @@ pub impl @json.FromJson for Decimal with from_json(json, path) {
 
 ///|
 /// Implements hash for decimal values.
-pub impl Hash for Decimal with hash_combine(self, hasher) {
+pub impl Hash for Decimal with fn hash_combine(self, hasher) {
   hasher.combine(self.coefficient)
   hasher.combine(self.scale)
 }
 
 ///|
 /// Generates arbitrary decimal values for testing.
-pub impl @quickcheck.Arbitrary for Decimal with arbitrary(size, rs) {
+pub impl @quickcheck.Arbitrary for Decimal with fn arbitrary(size, rs) {
   let coeff = @quickcheck.Arbitrary::arbitrary(size, rs)
   let scale = rs.next_int() % (max_scale + 1)
   new_unchecked(coeff, scale)
 }
+
+///|
+#deprecated
+pub extend Decimal with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend Decimal with Default::{default}
+
+///|
+#deprecated
+pub extend Decimal with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend Decimal with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+
+///|
+#deprecated
+pub extend Decimal with Add::{add}
+
+///|
+#deprecated
+pub extend Decimal with Sub::{sub}
+
+///|
+#deprecated
+pub extend Decimal with Mul::{mul}
+
+///|
+#deprecated
+pub extend Decimal with Div::{div}
+
+///|
+#deprecated
+pub extend Decimal with Neg::{neg}
+
+///|
+#deprecated
+pub extend Decimal with Show::{output}
+
+///|
+#deprecated
+pub extend Decimal with ToJson::{to_json}
+
+///|
+#deprecated
+pub extend Decimal with FromJson::{from_json}
+
+///|
+#deprecated
+pub extend Decimal with Hash::{hash, hash_combine}
+
+///|
+#deprecated
+pub extend Decimal with @quickcheck.Arbitrary::{arbitrary}

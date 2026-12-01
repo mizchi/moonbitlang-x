@@ -13,7 +13,7 @@
 // limitations under the License.
 
 ///|
-fn flipWord(word : UInt) -> UInt {
+fn flipWord(word : UInt32) -> UInt32 {
   let b0 = (word & 0xff) << 24
   let b1 = (word & 0xff00) << 8
   let b2 = (word & 0xff0000) >> 8
@@ -30,11 +30,11 @@ test "flipWord" {
 
 ///|
 fn FixedArray::quarterRound(
-  state : FixedArray[UInt],
-  w : Int,
-  x : Int,
-  y : Int,
-  z : Int,
+  state : FixedArray[UInt32],
+  w : Int32,
+  x : Int32,
+  y : Int32,
+  z : Int32,
 ) -> Unit {
   let mut a = state[w]
   let mut b = state[x]
@@ -104,7 +104,7 @@ test "quarterRound" {
 }
 
 ///|
-fn FixedArray::chachaBlockRound(state : FixedArray[UInt]) -> Unit {
+fn FixedArray::chachaBlockRound(state : FixedArray[UInt32]) -> Unit {
   state
   ..quarterRound(0, 4, 8, 12)
   ..quarterRound(1, 5, 9, 13)
@@ -162,7 +162,7 @@ test "chachaBlockRound" {
 }
 
 ///|
-fn FixedArray::chachaBlockLoop(state : FixedArray[UInt], n : UInt) -> Unit {
+fn FixedArray::chachaBlockLoop(state : FixedArray[UInt32], n : UInt32) -> Unit {
   for _ in 0U..<n {
     state.chachaBlockRound()
   }
@@ -247,36 +247,8 @@ test "chachaBlockLoop" {
 }
 
 ///|
-/// - chacha8: round = 4
-/// - chacha12: round = 6
-/// - chacha20: round = 10
-fn chachaBlock(
-  key : FixedArray[UInt],
-  count : UInt,
-  nonce : FixedArray[UInt],
-  round : UInt,
-  state : FixedArray[UInt],
-) -> Unit {
-  guard key.length() == 8
-  guard nonce.length() == 3
-  guard state.length() == 16
-  let initial_state = FixedArray::make(16, 0U)
-  initial_state[0] = 0X61707865U
-  initial_state[1] = 0X3320646eU
-  initial_state[2] = 0X79622d32U
-  initial_state[3] = 0X6b206574U
-  key.blit_to(initial_state, len=8, dst_offset=4)
-  initial_state[12] = count
-  nonce.blit_to(initial_state, len=3, dst_offset=13)
-  initial_state.blit_to(state, len=16)
-  state.chachaBlockLoop(round)
-  for i in 0..<16 {
-    state[i] += initial_state[i]
-  }
-}
-
-///|
-test "chachaBlock" {
+/// Verifies the serialized output of the target-specific block function.
+test "chacha block output" {
   let key = FixedArray::make(8, 0U)
   key[0] = flipWord(0x00010203U)
   key[1] = flipWord(0x04050607U)
@@ -286,119 +258,26 @@ test "chachaBlock" {
   key[5] = flipWord(0x14151617U)
   key[6] = flipWord(0x18191a1bU)
   key[7] = flipWord(0x1c1d1e1fU)
-  let keyStream = FixedArray::make(16, 0U)
-  chachaBlock(key, 1, [0, 0, 0], 4, keyStream)
-  debug_inspect(
-    Array::from_iter(keyStream.map(flipWord).iter()),
-    content=(
-      #|[
-      #|  1981443599,
-      #|  3367155801,
-      #|  4121555886,
-      #|  386561433,
-      #|  2964333518,
-      #|  2044159387,
-      #|  854489399,
-      #|  1047687817,
-      #|  1898967689,
-      #|  4077872159,
-      #|  3447861240,
-      #|  3864461272,
-      #|  1918276088,
-      #|  967291955,
-      #|  2780172371,
-      #|  3650858720,
-      #|]
-    ),
-  )
+  let key_stream = FixedArray::make(64, b'\x00')
 
-  // chachaBlock with different count and nonce
-  chachaBlock(key, 2, [1, 1, 1], 6, keyStream)
-  debug_inspect(
-    Array::from_iter(keyStream.map(flipWord).iter()),
-    content=(
-      #|[
-      #|  3045418931,
-      #|  1870601267,
-      #|  1791152559,
-      #|  1128609701,
-      #|  2412731038,
-      #|  2282963828,
-      #|  1154847987,
-      #|  1925524179,
-      #|  4130821097,
-      #|  3948066013,
-      #|  1837610591,
-      #|  4125132907,
-      #|  3665873803,
-      #|  4179097700,
-      #|  1171003195,
-      #|  102570666,
-      #|]
-    ),
-  )
-  chachaBlock(key, 2, [10, 10, 10], 6, keyStream)
-  debug_inspect(
-    Array::from_iter(keyStream.map(flipWord).iter()),
-    content=(
-      #|[
-      #|  1655341353,
-      #|  1070113534,
-      #|  1698503531,
-      #|  4049551328,
-      #|  4260831884,
-      #|  3845590894,
-      #|  3707238589,
-      #|  4243437253,
-      #|  44481274,
-      #|  2151594893,
-      #|  3326073229,
-      #|  3492192335,
-      #|  3505455555,
-      #|  2232294460,
-      #|  127722793,
-      #|  1386042532,
-      #|]
-    ),
-  )
-}
-
-///|
-fn stateToBytes(state : FixedArray[UInt]) -> FixedArray[Byte] {
-  let result = FixedArray::make(4 * state.length(), b'\x00')
-  for i = 0; i < 16; i = i + 1 {
-    let word = state[i]
-    result[i * 4 + 0] = word.to_byte()
-    result[i * 4 + 1] = (word >> 8).to_byte()
-    result[i * 4 + 2] = (word >> 16).to_byte()
-    result[i * 4 + 3] = (word >> 24).to_byte()
-  }
-  result
-}
-
-///|
-test "stateToBytes" {
-  let state = FixedArray::make(16, 0U)
-  state[0] = 0x879531e0
-  state[1] = 0xc5ecf37d
-  state[2] = 0x516461b1
-  state[3] = 0xc9a62f8a
-  state[4] = 0x44c20ef3
-  state[5] = 0x3390af7f
-  state[6] = 0xd9fc690b
-  state[7] = 0x2a5f714c
-  state[8] = 0x53372767
-  state[9] = 0xb00a5631
-  state[10] = 0x974c541a
-  state[11] = 0x359e9963
-  state[12] = 0x5c971061
-  state[13] = 0x3d631689
-  state[14] = 0x2098d9d6
-  state[15] = 0x91dbd320
-  let bytes = stateToBytes(state)
+  // ChaCha8 with counter 1 and a zero nonce.
+  chachaBlock(key, 1, [0, 0, 0], 4, key_stream)
   inspect(
-    bytes_to_hex_string(bytes),
-    content="e03195877df3ecc5b16164518a2fa6c9f30ec2447faf90330b69fcd94c715f2a6727375331560ab01a544c9763999e356110975c8916633dd6d9982020d3db91",
+    bytes_to_hex_string(key_stream),
+    content="761a6e0fc8b2b859f5a9f3ae170a7599b0b023ce79d7659b32ee79373e727289712ff289f30f641fcd822ff8e656ffd8725691f839a7b433a5b61053d99baee0",
+  )
+
+  // ChaCha12 with counter 2 and nonce words set to 1.
+  chachaBlock(key, 2, [1, 1, 1], 6, key_stream)
+  inspect(
+    bytes_to_hex_string(key_stream),
+    content="b58567b36f7f1c336ac2d1af434537a58fcf5a9e8813437444d594f372c52ad3f63753e9eb52b4dd6d87b65ff5e0886bda80cb8bf917f86445cc173b061d1aaa",
+  )
+  // ChaCha12 with counter 2 and nonce words set to 10.
+  chachaBlock(key, 2, [10, 10, 10], 6, key_stream)
+  inspect(
+    bytes_to_hex_string(key_stream),
+    content="62aa81293fc8a2fe653d1b6bf15f3fe0fdf7228ce5370f6edcf7f8bdfcedb6c502a6bafa803ebb8dc63fd98dd026a04fd0f101c3850e1c3c079ce529529d54a4",
   )
 }
 
@@ -411,12 +290,12 @@ test "stateToBytes" {
 /// - Returns the encrypted block of data.
 #deprecated("Use ChaCha::chacha8 and ChaCha::transform instead")
 pub fn[Data : ByteSource] chacha8(
-  key : FixedArray[UInt],
-  counter : UInt,
+  key : FixedArray[UInt32],
+  counter : UInt32,
   block : Data,
-  nonce? : UInt = 0,
+  nonce~ : UInt32 = 0,
 ) -> FixedArray[Byte] raise Error {
-  if key.length() != 8 {
+  guard key.length() == 8 else {
     fail("Invalid key length -- key must be 8 32-bit unsigned integers")
   }
   chacha(key.map(flipWord), counter, block, 4, [nonce, nonce, nonce])
@@ -431,12 +310,12 @@ pub fn[Data : ByteSource] chacha8(
 /// - Returns the encrypted block of data.
 #deprecated("Use ChaCha::chacha12 and ChaCha::transform instead")
 pub fn[Data : ByteSource] chacha12(
-  key : FixedArray[UInt],
-  counter : UInt,
+  key : FixedArray[UInt32],
+  counter : UInt32,
   block : Data,
-  nonce? : UInt = 0,
+  nonce~ : UInt32 = 0,
 ) -> FixedArray[Byte] raise Error {
-  if key.length() != 8 {
+  guard key.length() == 8 else {
     fail("Invalid key length -- key must be 8 32-bit unsigned integers")
   }
   chacha(key.map(flipWord), counter, block, 6, [nonce, nonce, nonce])
@@ -451,12 +330,12 @@ pub fn[Data : ByteSource] chacha12(
 /// - Returns the encrypted block of data.
 #deprecated("Use ChaCha::chacha20 and ChaCha::transform instead")
 pub fn[Data : ByteSource] chacha20(
-  key : FixedArray[UInt],
-  counter : UInt,
+  key : FixedArray[UInt32],
+  counter : UInt32,
   block : Data,
-  nonce? : UInt = 0,
+  nonce~ : UInt32 = 0,
 ) -> FixedArray[Byte] raise Error {
-  if key.length() != 8 {
+  guard key.length() == 8 else {
     fail("Invalid key length -- key must be 8 32-bit unsigned integers")
   }
   chacha(key.map(flipWord), counter, block, 10, [nonce, nonce, nonce])
@@ -465,55 +344,64 @@ pub fn[Data : ByteSource] chacha20(
 ///|
 #coverage.skip
 fn[Data : ByteSource] chacha(
-  key : FixedArray[UInt],
-  counter : UInt,
+  key : FixedArray[UInt32],
+  counter : UInt32,
   block : Data,
-  round : UInt,
-  nonce : FixedArray[UInt],
+  round : UInt32,
+  nonce : FixedArray[UInt32],
 ) -> FixedArray[Byte] {
-  if block.length() == 0 {
-    return FixedArray::make(0, Byte::default())
+  let block_length = block.length()
+  guard block_length > 0 else { FixedArray::make(0, Byte::default()) }
+  let block_count = (block_length - 1) / 64 + 1
+  let available_blocks = 0x100000000UL - counter.to_uint64()
+  guard block_count.to_uint64() <= available_blocks else {
+    abort("ChaCha counter exhausted")
   }
-  let buffer = FixedArray::make(block.length(), Byte::default())
-  let keyStream = FixedArray::make(16, 0U)
-  for i = 0; i < block.length(); i = i + 64 {
+  let buffer = FixedArray::make(block_length, Byte::default())
+  let key_stream = FixedArray::make(64, b'\x00')
+  for i = 0; i < block_length; i = i + 64 {
     chachaBlock(
       key,
       counter + i.reinterpret_as_uint() / 64,
       nonce,
       round,
-      keyStream,
+      key_stream,
     )
-    let pad = stateToBytes(keyStream)
-    let len = @cmp.minimum(block.length() - i, 64)
-    for j in 0..<len {
-      buffer[i + j] = pad[j] ^ block[i + j]
-    }
+    let len = @cmp.minimum(block_length - i, 64)
+    chacha_xor_into(block, i, buffer, i, key_stream, 0, len)
   }
   buffer
 }
 
 ///|
+/// Errors raised by ChaCha operations.
+pub suberror ChaChaError {
+  CounterExhausted
+  InvalidOutputRange
+}
+
+///|
 struct ChaCha {
-  key : FixedArray[UInt]
-  nonce : FixedArray[UInt]
-  key_stream : FixedArray[UInt]
-  mut counter : UInt
-  mut offset : Int
-  round : UInt
+  key : FixedArray[UInt32]
+  nonce : FixedArray[UInt32]
+  key_stream : FixedArray[Byte]
+  mut counter : UInt32
+  mut exhausted : Bool
+  mut offset : Int32
+  round : UInt32
 }
 
 ///|
 fn[K : ByteSource, N : ByteSource] ChaCha::new(
   key : K,
   nonce : N,
-  round : UInt,
-  counter : UInt,
+  round : UInt32,
+  counter : UInt32,
 ) -> ChaCha raise Error {
-  if key.length() != 32 {
+  guard key.length() == 32 else {
     fail("Invalid key length -- key must be 256 bits")
   }
-  if nonce.length() != 12 {
+  guard nonce.length() == 12 else {
     fail("Invalid nonce length -- nonce must be 96 bits")
   }
   let key_ = FixedArray::make(8, 0U)
@@ -530,13 +418,14 @@ fn[K : ByteSource, N : ByteSource] ChaCha::new(
       (nonce[i * 4 + 2].to_uint() << 16) |
       (nonce[i * 4 + 3].to_uint() << 24)
   }
-  ChaCha::{
+  {
     key: key_,
     nonce: nonce_,
-    key_stream: FixedArray::make(16, 0U),
+    key_stream: FixedArray::make(64, b'\x00'),
     round,
     offset: 64,
     counter,
+    exhausted: false,
   }
 }
 
@@ -550,7 +439,7 @@ fn[K : ByteSource, N : ByteSource] ChaCha::new(
 pub fn[K : ByteSource, N : ByteSource] ChaCha::chacha8(
   key : K,
   nonce : N,
-  counter? : UInt = 0,
+  counter~ : UInt32 = 0,
 ) -> ChaCha raise Error {
   ChaCha::new(key, nonce, 4, counter)
 }
@@ -565,7 +454,7 @@ pub fn[K : ByteSource, N : ByteSource] ChaCha::chacha8(
 pub fn[K : ByteSource, N : ByteSource] ChaCha::chacha12(
   key : K,
   nonce : N,
-  counter? : UInt = 0,
+  counter~ : UInt32 = 0,
 ) -> ChaCha raise Error {
   ChaCha::new(key, nonce, 6, counter)
 }
@@ -580,39 +469,134 @@ pub fn[K : ByteSource, N : ByteSource] ChaCha::chacha12(
 pub fn[K : ByteSource, N : ByteSource] ChaCha::chacha20(
   key : K,
   nonce : N,
-  counter? : UInt = 0,
+  counter~ : UInt32 = 0,
 ) -> ChaCha raise Error {
   ChaCha::new(key, nonce, 10, counter)
 }
 
 ///|
-/// Transforms the given data using the ChaCha encryption algorithm.
-/// - [data] is the data to be transformed.
-/// - [target] is the output buffer to store the transformed data.
-/// - [offset] is the offset in the target buffer where the transformed data will be written
-/// 
-/// If the length of [data] is less then the length of [target] minus [offset], it will panic.
+fn ChaCha::can_transform(self : ChaCha, data_length : Int32) -> Bool {
+  let buffered_bytes = if self.offset < 64 { 64 - self.offset } else { 0 }
+  guard data_length > buffered_bytes else { true }
+  guard !self.exhausted else { false }
+  let remaining_bytes = data_length - buffered_bytes
+  let required_blocks = (remaining_bytes - 1) / 64 + 1
+  let available_blocks = 0x100000000UL - self.counter.to_uint64()
+  required_blocks.to_uint64() <= available_blocks
+}
+
+///|
+fn target_has_capacity(
+  target : FixedArray[Byte],
+  offset : Int32,
+  data_length : Int32,
+) -> Bool {
+  guard offset >= 0 && offset <= target.length() else { false }
+  data_length <= target.length() - offset
+}
+
+///|
+fn ChaCha::generate_block(self : ChaCha) -> Unit {
+  guard! !self.exhausted
+  chachaBlock(self.key, self.counter, self.nonce, self.round, self.key_stream)
+  if self.counter == 0xffffffff {
+    self.exhausted = true
+  } else {
+    self.counter += 1
+  }
+}
+
+///|
+fn[D : ByteSource] ChaCha::transform_unchecked(
+  self : Self,
+  data : D,
+  target : FixedArray[Byte],
+  offset : Int32,
+  data_length : Int32,
+) -> Unit {
+  let remaining_offset = if self.offset < 64 {
+    let length = @cmp.minimum(data_length, 64 - self.offset)
+    chacha_xor_into(
+      data,
+      0,
+      target,
+      offset,
+      self.key_stream,
+      self.offset,
+      length,
+    )
+    self.offset += length
+    length
+  } else {
+    0
+  }
+  for input_offset = remaining_offset; input_offset + 64 <= data_length; {
+    self.generate_block()
+    chacha_xor_into(
+      data,
+      input_offset,
+      target,
+      offset + input_offset,
+      self.key_stream,
+      0,
+      64,
+    )
+    continue input_offset + 64
+  } nobreak {
+    if input_offset < data_length {
+      self.generate_block()
+      self.offset = data_length - input_offset
+      chacha_xor_into(
+        data,
+        input_offset,
+        target,
+        offset + input_offset,
+        self.key_stream,
+        0,
+        self.offset,
+      )
+    }
+  }
+}
+
+///|
+/// Transforms `data` with ChaCha and writes it into `target` at `offset`.
+///
+/// Aborts if `target` does not have room for the output or if the 32-bit block
+/// counter would be exhausted. Use `transform_checked` when the caller needs
+/// to handle these conditions.
 pub fn[D : ByteSource] ChaCha::transform(
   self : Self,
   data : D,
   target : FixedArray[Byte],
-  offset? : Int = 0,
+  offset~ : Int32 = 0,
 ) -> Unit {
-  for i in 0..<data.length() {
-    if self.offset == 64 {
-      chachaBlock(
-        self.key,
-        self.counter,
-        self.nonce,
-        self.round,
-        self.key_stream,
-      )
-      self.offset = 0
-      self.counter += 1
-    }
-    target[offset + i] = (self.key_stream[self.offset / 4] >>
-      (self.offset % 4 * 8)).to_byte() ^
-      data[i]
-    self.offset += 1
+  let data_length = data.length()
+  guard target_has_capacity(target, offset, data_length) else {
+    abort("invalid ChaCha target range")
   }
+  guard self.can_transform(data_length) else {
+    abort("ChaCha counter exhausted")
+  }
+  self.transform_unchecked(data, target, offset, data_length)
+}
+
+///|
+/// Transforms `data` with ChaCha and writes it into `target` at `offset`.
+///
+/// Raises `ChaChaError::InvalidOutputRange` or
+/// `ChaChaError::CounterExhausted` before writing any output if the target
+/// range is invalid or the operation would exhaust the 32-bit block counter.
+pub fn[D : ByteSource] ChaCha::transform_checked(
+  self : Self,
+  data : D,
+  target : FixedArray[Byte],
+  offset~ : Int32 = 0,
+) -> Unit raise ChaChaError {
+  let data_length = data.length()
+  guard target_has_capacity(target, offset, data_length) else {
+    raise InvalidOutputRange
+  }
+  guard self.can_transform(data_length) else { raise CounterExhausted }
+  self.transform_unchecked(data, target, offset, data_length)
 }

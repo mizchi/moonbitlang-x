@@ -13,698 +13,906 @@
 // limitations under the License.
 
 ///|
-test "basename/dirname" {
-  inspect(Path::basename("a\\b"), content="b")
-  inspect(Path::dirname("a\\b"), content="a")
-  inspect(Path::basename("a\\b\\"))
-  inspect(Path::dirname("a\\b\\"), content="a\\b")
+test "debug" {
+  debug_inspect(@win32.Path::join("a", "b"), content="Path(\"a\\\\b\")")
 }
 
 ///|
-test "dirname/edge cases" {
-  inspect(Path::dirname("\\"), content="\\")
-  inspect(Path::dirname("\\\\"), content="\\\\")
-  inspect(Path::dirname("\\\\\\"), content="\\\\\\")
-  inspect(Path::dirname("\\\\\\\\"), content="\\\\\\\\")
-  inspect(Path::dirname("a\\"), content="a")
-  inspect(Path::dirname("a\\\\"), content="a")
-  inspect(Path::dirname("a\\\\\\"), content="a")
-  inspect(Path::dirname("a\\\\\\\\"), content="a")
-  inspect(Path::dirname("\\a"), content="\\")
-  inspect(Path::dirname("\\\\a"), content="\\\\")
-  inspect(Path::dirname("\\\\\\a"), content="\\\\\\")
-  inspect(Path::dirname("\\\\\\\\a"), content="\\\\\\\\")
-}
-
-///|
-test "extname" {
-  inspect(Path::extname("project\\main.mbt.md"), content=".md")
-  inspect(Path::extname("project\\"), content="")
-}
-
-///|
-test "is_absolute" {
-  // absolute path cases
-  //
-  // verbatim symlink 
-  json_inspect(Path::is_absolute("\\\\?\\GLOBALROOT\\file"), content=true)
-  // verbatim unc 
-  json_inspect(
-    Path::is_absolute("\\\\?\\UNC\\server\\share\\file"),
-    content=true,
-  )
-  // verbatim volume letter
-  json_inspect(Path::is_absolute("\\\\?\\C:\\file"), content=true)
-  // verbatim volume guid 
-  json_inspect(
-    Path::is_absolute(
-      "\\\\?\\Volume{12345678-1234-1234-1234-1234567890ab}\\file",
-    ),
-    content=true,
-  )
-  // device namespace
-  json_inspect(Path::is_absolute("\\\\.\\COM56"), content=true)
-  // unc 
-  json_inspect(Path::is_absolute("\\\\server\\share\\file"), content=true)
-  // volume letter root 
-  json_inspect(Path::is_absolute("C:\\"), content=true)
-  // relative path cases
-  // 
-  // volume letter relative path
-  json_inspect(Path::is_absolute("C:folder\\file"), content=false)
-  json_inspect(Path::is_absolute("Users\\user"), content=false)
-  json_inspect(Path::is_absolute(""), content=false)
-}
-
-///|
-test "join" {
-  inspect(Path::join("a", "\\b"), content="\\b")
-  inspect(Path::join("a\\", "b"), content="a\\b")
-  inspect(Path::join("a", "b"), content="a\\b")
-}
-
-///|
-test "relative" {
-  let from = "C:\\Users\\user_name"
-  let to = "C:\\Users\\user_name\\proj_a"
-  inspect(Path::relative(base=from, to), content="proj_a")
-  let from = "C:\\Users\\user_name\\proj_a"
-  let to = "C:\\Users\\user_name"
-  inspect(Path::relative(base=from, to), content="..")
-  let from = "C:\\Users\\user_name"
-  let to = "C:\\Users\\user_name"
-  inspect(Path::relative(base=from, to), content="")
-  let from = "C:\\Users\\user_name\\proj_a"
-  let to = "C:\\Users\\user_name\\proj_b"
-  inspect(Path::relative(base=from, to), content="..\\proj_b")
-}
-
-///|
-test "normalize" {
-  inspect(Path::normalize("a\\.\\b\\..\\c\\"), content="a\\c")
-  inspect(Path::normalize("\\a\\b\\..\\..\\c\\."), content="\\c")
-  inspect(Path::normalize("a\\b\\c\\.."), content="a\\b")
-}
-
-///|
-test "resolve" {
-  inspect(Path::resolve("\\a\\..\\b\\c"), content="\\b\\c")
-  inspect(Path::resolve("\\a\\b\\c\\..\\..\\.."), content="\\")
-  inspect(Path::resolve("\\a\\b\\.\\c"), content="\\a\\b\\c")
-  inspect(Path::resolve("\\a\\b\\c\\."), content="\\a\\b\\c")
-}
-
-///|
-test "basename edge cases" {
-  // Empty path
-  inspect(Path::basename(""), content="")
-
-  // Root paths
-  inspect(Path::basename("\\"), content="")
-  inspect(Path::basename("\\\\"), content="")
-  inspect(Path::basename("\\\\\\"), content="")
-  inspect(Path::basename("C:\\"), content="")
-
-  // Single character paths
-  inspect(Path::basename("a"), content="a")
-  inspect(Path::basename("\\a"), content="a")
-  inspect(Path::basename("C:a"), content="a")
-  inspect(Path::basename("C:\\a"), content="a")
-
-  // Paths with trailing backslashes
-  inspect(Path::basename("a\\"), content="")
-  inspect(Path::basename("a\\b\\"), content="")
-  inspect(Path::basename("C:\\a\\b\\"), content="")
-  inspect(Path::basename("a\\b\\\\"), content="")
-
-  // Hidden files (starting with dot)
-  inspect(Path::basename("C:\\a\\.hidden"), content=".hidden")
-  inspect(Path::basename("C:\\.hidden"), content=".hidden")
-  inspect(Path::basename(".hidden"), content=".hidden")
-  inspect(Path::basename("C:\\a\\."), content=".")
-  inspect(Path::basename("C:\\a\\.."), content="..")
-
-  // Complex paths
-  inspect(Path::basename(".\\a\\b"), content="b")
-  inspect(Path::basename("..\\a\\b"), content="b")
-  inspect(Path::basename("a\\..\\b"), content="b")
-  inspect(Path::basename("C:\\a\\..\\b"), content="b")
-
-  // Paths with special characters and spaces
-  inspect(Path::basename("C:\\a\\b c"), content="b c")
-  inspect(Path::basename("C:\\a\\b-c"), content="b-c")
-  inspect(Path::basename("C:\\a\\b_c"), content="b_c")
-  inspect(Path::basename("C:\\a\\b.c.d"), content="b.c.d")
-  inspect(Path::basename("C:\\Program Files\\app"), content="app")
-
-  // UNC paths
-  inspect(Path::basename("\\\\server\\share\\file"), content="file")
-  inspect(Path::basename("\\\\server\\share\\folder\\file"), content="file")
-  inspect(Path::basename("\\\\server\\share\\"), content="")
-
-  // Verbatim paths
-  inspect(Path::basename("\\\\?\\C:\\temp\\file"), content="file")
-  inspect(Path::basename("\\\\?\\UNC\\server\\share\\file"), content="file")
-
-  // Long paths
+test "basename node fixtures" {
+  inspect(@win32.Path::basename(""), content="")
+  inspect(@win32.Path::basename("\\"), content="")
+  inspect(@win32.Path::basename("\\\\"), content="")
+  inspect(@win32.Path::basename("a"), content="a")
+  inspect(@win32.Path::basename("\\a"), content="a")
+  inspect(@win32.Path::basename("a\\"), content="a")
+  inspect(@win32.Path::basename("a\\\\"), content="a")
+  inspect(@win32.Path::basename("a\\b\\"), content="b")
+  inspect(@win32.Path::basename("C:a"), content="a")
+  inspect(@win32.Path::basename("C:\\"), content="")
+  inspect(@win32.Path::basename("C:\\a"), content="a")
+  inspect(@win32.Path::basename("C:\\a\\b\\"), content="b")
+  inspect(@win32.Path::basename("file.txt\\"), content="file.txt")
+  inspect(@win32.Path::basename("a/b"), content="b")
+  inspect(@win32.Path::basename("//server/share"), content="share")
+  inspect(@win32.Path::basename("//server/share/"), content="share")
+  inspect(@win32.Path::basename("//server/share/file"), content="file")
+  inspect(@win32.Path::basename("\\\\server\\share"), content="share")
+  inspect(@win32.Path::basename("\\\\server\\share\\"), content="share")
+  inspect(@win32.Path::basename("\\\\server\\share\\file"), content="file")
   inspect(
-    Path::basename("C:\\very\\long\\path\\with\\many\\components\\final"),
-    content="final",
+    @win32.Path::basename("\\\\server\\share\\folder\\file"),
+    content="file",
   )
-
-  // Paths with multiple consecutive backslashes
-  inspect(Path::basename("a\\\\b"), content="b")
-  inspect(Path::basename("a\\\\\\b"), content="b")
-  inspect(Path::basename("C:\\a\\\\b\\\\c"), content="c")
+  inspect(@win32.Path::basename("\\\\?\\C:\\temp\\file"), content="file")
+  inspect(
+    @win32.Path::basename("\\\\?\\UNC\\server\\share\\file"),
+    content="file",
+  )
+  inspect(@win32.Path::basename("C:\\Program Files\\app"), content="app")
+  inspect(@win32.Path::basename("C:\\a\\."), content=".")
+  inspect(@win32.Path::basename("C:\\a\\.."), content="..")
 }
 
 ///|
-test "dirname edge cases" {
-  // Empty path
-  inspect(Path::dirname(""), content="")
-
-  // Root paths
-  inspect(Path::dirname("\\"), content="\\")
-  inspect(Path::dirname("\\\\"), content="\\\\")
-  inspect(Path::dirname("\\\\\\"), content="\\\\\\")
-  inspect(Path::dirname("C:\\"), content="C:\\")
-  inspect(Path::dirname("C:"), content="C:")
-
-  // Single character paths
-  inspect(Path::dirname("a"), content="")
-  inspect(Path::dirname("\\a"), content="\\")
-  inspect(Path::dirname("C:a"), content="C:")
-  inspect(Path::dirname("C:\\a"), content="C:\\")
-
-  // Paths with trailing backslashes
-  inspect(Path::dirname("a\\"), content="a")
-  inspect(Path::dirname("C:\\a\\"), content="C:\\a")
-  inspect(Path::dirname("a\\b\\"), content="a\\b")
-
-  // Hidden files
-  inspect(Path::dirname("C:\\.hidden"), content="C:\\")
-  inspect(Path::dirname("C:\\a\\.hidden"), content="C:\\a")
-  inspect(Path::dirname(".hidden"), content="")
-  inspect(Path::dirname("C:\\a\\."), content="C:\\a")
-  inspect(Path::dirname("C:\\a\\.."), content="C:\\a")
-
-  // Complex paths
-  inspect(Path::dirname(".\\a"), content=".")
-  inspect(Path::dirname("..\\a"), content="..")
-  inspect(Path::dirname("a\\..\\b"), content="a\\..")
-  inspect(Path::dirname("C:\\a\\..\\b"), content="C:\\a\\..")
-
-  // UNC paths
+test "basename: mixed separator" {
+  inspect(@win32.Path::basename("a/b\\c"), content="c")
+  inspect(@win32.Path::basename("a\\b/c"), content="c")
+  inspect(@win32.Path::basename("C:a/b\\c"), content="c")
+  inspect(@win32.Path::basename("C:\\a/b\\c"), content="c")
+  inspect(@win32.Path::basename("//server/share\\file"), content="file")
   inspect(
-    Path::dirname("\\\\server\\share\\file"),
+    @win32.Path::basename("\\\\server/share\\folder/file"),
+    content="file",
+  )
+  inspect(@win32.Path::basename("a/b\\c\\"), content="c")
+  inspect(@win32.Path::basename("a\\b/c/"), content="c")
+}
+
+///|
+test "dirname node fixtures" {
+  inspect(@win32.Path::dirname(""), content=".")
+  inspect(@win32.Path::dirname("a"), content=".")
+  inspect(@win32.Path::dirname("a\\"), content=".")
+  inspect(@win32.Path::dirname("a\\\\"), content=".")
+  inspect(@win32.Path::dirname("a\\b\\"), content="a")
+  inspect(@win32.Path::dirname("\\"), content="\\")
+  inspect(@win32.Path::dirname("\\\\"), content="\\")
+  inspect(@win32.Path::dirname("\\a"), content="\\")
+  inspect(@win32.Path::dirname("\\\\a"), content="\\")
+  inspect(@win32.Path::dirname("C:"), content="C:")
+  inspect(@win32.Path::dirname("C:a"), content="C:")
+  inspect(@win32.Path::dirname("C:\\"), content="C:\\")
+  inspect(@win32.Path::dirname("C:\\a"), content="C:\\")
+  inspect(@win32.Path::dirname("C:\\a\\"), content="C:\\")
+  inspect(@win32.Path::dirname("C:/a/b"), content="C:/a")
+  inspect(@win32.Path::dirname("a/b"), content="a")
+  inspect(@win32.Path::dirname("///C:/foo"), content="///C:")
+  inspect(@win32.Path::dirname("//server/share"), content="//server/share")
+  inspect(@win32.Path::dirname("//server/share/"), content="//server/share/")
+  inspect(
+    @win32.Path::dirname("//server/share/file"),
+    content="//server/share/",
+  )
+  inspect(
+    @win32.Path::dirname("\\\\server\\share\\file"),
     content="\\\\server\\share\\",
   )
   inspect(
-    Path::dirname("\\\\server\\share\\folder\\file"),
+    @win32.Path::dirname("\\\\server\\share"),
+    content="\\\\server\\share",
+  )
+  inspect(
+    @win32.Path::dirname("\\\\server\\share\\"),
+    content="\\\\server\\share\\",
+  )
+  inspect(
+    @win32.Path::dirname("\\\\server\\share\\folder\\file"),
     content="\\\\server\\share\\folder",
   )
-  inspect(Path::dirname("\\\\server\\share"), content="\\\\server\\share")
-
-  // Verbatim paths
-  inspect(Path::dirname("\\\\?\\C:\\temp\\file"), content="\\\\?\\C:\\temp")
   inspect(
-    Path::dirname("\\\\?\\UNC\\server\\share\\file"),
+    @win32.Path::dirname("\\\\?\\C:\\temp\\file"),
+    content="\\\\?\\C:\\temp",
+  )
+  inspect(
+    @win32.Path::dirname("\\\\?\\UNC\\server\\share\\file"),
     content="\\\\?\\UNC\\server\\share",
   )
+  inspect(@win32.Path::dirname(".\\a"), content=".")
+  inspect(@win32.Path::dirname("..\\a"), content="..")
+  inspect(@win32.Path::dirname("a\\..\\b"), content="a\\..")
+  inspect(@win32.Path::dirname("C:\\a\\..\\b"), content="C:\\a\\..")
+}
 
-  // Paths with multiple consecutive backslashes
-  inspect(Path::dirname("a\\\\b"), content="a")
-  inspect(Path::dirname("a\\\\\\b"), content="a")
-  inspect(Path::dirname("C:\\a\\\\b\\\\c"), content="C:\\a\\\\b")
+///|
+test "extname node dotfile fixtures" {
+  inspect(@win32.Path::extname(""), content="")
+  inspect(@win32.Path::extname("file"), content="")
+  inspect(@win32.Path::extname("C:\\path\\file"), content="")
+  inspect(@win32.Path::extname("project\\main.mbt.md"), content=".md")
+  inspect(@win32.Path::extname("file.tar.gz"), content=".gz")
+  inspect(@win32.Path::extname("program.exe"), content=".exe")
+  inspect(@win32.Path::extname("file.c++"), content=".c++")
+  inspect(@win32.Path::extname("file.123"), content=".123")
+  inspect(@win32.Path::extname("file.-"), content=".-")
+  inspect(@win32.Path::extname(".hidden"), content="")
+  inspect(@win32.Path::extname("C:\\path\\.hidden"), content="")
+  inspect(@win32.Path::extname(".hidden.txt"), content=".txt")
+  inspect(@win32.Path::extname("C:\\path\\.hidden.txt"), content=".txt")
+  inspect(@win32.Path::extname("."), content="")
+  inspect(@win32.Path::extname(".."), content="")
+  inspect(@win32.Path::extname(".\\file"), content="")
+  inspect(@win32.Path::extname("..\\file"), content="")
+  inspect(@win32.Path::extname("C:\\a\\."), content="")
+  inspect(@win32.Path::extname("C:\\a\\.."), content="")
+  inspect(@win32.Path::extname(".txt"), content="")
+  inspect(@win32.Path::extname("a.b.c"), content=".c")
+  inspect(@win32.Path::extname("a."), content=".")
+  inspect(@win32.Path::extname("C:\\path\\a."), content=".")
+  inspect(@win32.Path::extname("file.txt\\"), content=".txt")
+  inspect(@win32.Path::extname("C:\\path\\file.txt\\"), content=".txt")
+  inspect(@win32.Path::extname("a/b.txt"), content=".txt")
+  inspect(@win32.Path::extname("\\\\server\\share\\file.txt"), content=".txt")
+  inspect(@win32.Path::extname("\\\\?\\C:\\temp\\file.log"), content=".log")
+}
 
-  // Long paths
+///|
+test "root node fixtures" {
+  inspect(@win32.Path::root(""), content="")
+  inspect(@win32.Path::root("a"), content="")
+  inspect(@win32.Path::root("a\\b"), content="")
+  inspect(@win32.Path::root("\\"), content="\\")
+  inspect(@win32.Path::root("\\\\"), content="\\")
+  inspect(@win32.Path::root("\\foo\\bar"), content="\\")
+  inspect(@win32.Path::root("\\\\server"), content="\\")
+  inspect(@win32.Path::root("\\\\server\\share"), content="\\\\server\\share")
   inspect(
-    Path::dirname("C:\\very\\long\\path\\with\\many\\components"),
-    content="C:\\very\\long\\path\\with\\many",
+    @win32.Path::root("\\\\server\\share\\"),
+    content="\\\\server\\share\\",
   )
+  inspect(
+    @win32.Path::root("\\\\server\\share\\file"),
+    content="\\\\server\\share\\",
+  )
+  inspect(@win32.Path::root("//server/share"), content="//server/share")
+  inspect(@win32.Path::root("C:"), content="C:")
+  inspect(@win32.Path::root("C:foo"), content="C:")
+  inspect(@win32.Path::root("C:\\"), content="C:\\")
+  inspect(@win32.Path::root("C:\\foo"), content="C:\\")
+  inspect(@win32.Path::root("C:/foo"), content="C:/")
+  inspect(@win32.Path::root("\\\\?\\C:\\"), content="\\\\?\\C:\\")
+  inspect(@win32.Path::root("\\\\?\\C:\\foo"), content="\\\\?\\C:\\")
+  inspect(@win32.Path::root("\\\\?\\foo\\bar"), content="\\\\?\\foo\\")
+  inspect(@win32.Path::root("\\\\?\\foo"), content="\\\\?\\foo")
+  inspect(
+    @win32.Path::root("\\\\?\\UNC\\server\\share\\file"),
+    content="\\\\?\\UNC\\",
+  )
+  inspect(
+    @win32.Path::root("\\\\?\\UNC\\server\\share"),
+    content="\\\\?\\UNC\\",
+  )
+  inspect(
+    @win32.Path::root("\\\\?\\Volume{abc}\\file"),
+    content="\\\\?\\Volume{abc}\\",
+  )
+  inspect(@win32.Path::root("\\\\.\\COM1"), content="\\\\.\\COM1")
 }
 
 ///|
-test "extname edge cases" {
-  // Empty path and no extension
-  inspect(Path::extname(""), content="")
-  inspect(Path::extname("file"), content="")
-  inspect(Path::extname("C:\\path\\file"), content="")
-
-  // Hidden files
-  inspect(Path::extname(".hidden"), content=".hidden")
-  inspect(Path::extname(".hidden.txt"), content=".txt")
-  inspect(Path::extname("C:\\path\\.hidden"), content=".hidden")
-  inspect(Path::extname("C:\\path\\.hidden.txt"), content=".txt")
-
-  // Dot files and directories
-  inspect(Path::extname("."), content=".")
-  inspect(Path::extname(".."), content=".")
-  inspect(Path::extname(".\\file"), content="")
-  inspect(Path::extname("..\\file"), content="")
-  inspect(Path::extname("C:\\a\\."), content=".")
-  inspect(Path::extname("C:\\a\\.."), content=".")
-
-  // Multiple extensions
-  inspect(Path::extname("file.tar.gz"), content=".gz")
-  inspect(Path::extname("archive.tar.bz2"), content=".bz2")
-  inspect(Path::extname("config.json.bak"), content=".bak")
-
-  // Extensions with special characters
-  inspect(Path::extname("file.c++"), content=".c++")
-  inspect(Path::extname("file.123"), content=".123")
-  inspect(Path::extname("file.-"), content=".-")
-
-  // Paths with trailing backslashes
-  inspect(Path::extname("file.txt\\"), content="")
-  inspect(Path::extname("C:\\path\\file.txt\\"), content="")
-
-  // Extensions at different positions
-  inspect(Path::extname(".txt"), content=".txt")
-  inspect(Path::extname("a.b.c"), content=".c")
-  inspect(Path::extname("a."), content=".")
-  inspect(Path::extname("C:\\path\\a."), content=".")
-
-  // Windows specific extensions
-  inspect(Path::extname("program.exe"), content=".exe")
-  inspect(Path::extname("library.dll"), content=".dll")
-  inspect(Path::extname("config.ini"), content=".ini")
-  inspect(Path::extname("batch.bat"), content=".bat")
-  inspect(Path::extname("command.cmd"), content=".cmd")
-
-  // UNC paths with extensions
-  inspect(Path::extname("\\\\server\\share\\file.txt"), content=".txt")
-  inspect(Path::extname("\\\\?\\C:\\temp\\file.log"), content=".log")
-
-  // Very long extensions
-  inspect(Path::extname("file.verylongextension"), content=".verylongextension")
-}
-
-///|
-test "is_absolute advanced edge cases" {
-  // Empty and whitespace
-  json_inspect(Path::is_absolute(""), content=false)
-  json_inspect(Path::is_absolute(" "), content=false)
-  json_inspect(Path::is_absolute("  \\"), content=false)
-
-  // Basic absolute paths
-  json_inspect(Path::is_absolute("\\"), content=true)
-  json_inspect(Path::is_absolute("\\\\"), content=true) // This might be interpreted as start of UNC
-  json_inspect(Path::is_absolute("\\\\\\"), content=true)
-  json_inspect(Path::is_absolute("C:\\"), content=true)
-  json_inspect(Path::is_absolute("D:\\temp"), content=true)
-
-  // Relative paths with drive letters
-  json_inspect(Path::is_absolute("C:"), content=false)
-  json_inspect(Path::is_absolute("C:temp"), content=false)
-  json_inspect(Path::is_absolute("C:temp\\file"), content=false)
-  json_inspect(Path::is_absolute("Z:relative"), content=false)
-
-  // Various UNC path formats
-  json_inspect(Path::is_absolute("\\\\server\\share"), content=true)
-  json_inspect(Path::is_absolute("\\\\server\\share\\"), content=true)
-  json_inspect(Path::is_absolute("\\\\server\\share\\file"), content=true)
-  json_inspect(Path::is_absolute("\\\\localhost\\c$\\temp"), content=true)
-  json_inspect(Path::is_absolute("\\\\127.0.0.1\\share\\file"), content=true)
-
-  // Verbatim path formats
-  json_inspect(Path::is_absolute("\\\\?\\C:\\"), content=true)
-  json_inspect(Path::is_absolute("\\\\?\\C:\\temp"), content=true)
-  json_inspect(Path::is_absolute("\\\\?\\D:\\very\\long\\path"), content=true)
-
-  // Verbatim UNC paths
-  json_inspect(Path::is_absolute("\\\\?\\UNC\\server\\share"), content=true)
+test "is_absolute node fixtures" {
+  json_inspect(@win32.Path::is_absolute(""), content=false)
+  json_inspect(@win32.Path::is_absolute(" "), content=false)
+  json_inspect(@win32.Path::is_absolute("  \\"), content=false)
+  json_inspect(@win32.Path::is_absolute("\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("/foo"), content=true)
+  json_inspect(@win32.Path::is_absolute("foo/bar"), content=false)
+  json_inspect(@win32.Path::is_absolute("C:"), content=false)
+  json_inspect(@win32.Path::is_absolute("C:temp"), content=false)
+  json_inspect(@win32.Path::is_absolute("C:temp\\file"), content=false)
+  json_inspect(@win32.Path::is_absolute("C:\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("C:\\temp"), content=true)
+  json_inspect(@win32.Path::is_absolute("C:/temp"), content=true)
+  json_inspect(@win32.Path::is_absolute("c:/temp"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\server\\share"), content=true)
+  json_inspect(@win32.Path::is_absolute("//server/share"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\?\\C:\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\?\\C:\\temp"), content=true)
   json_inspect(
-    Path::is_absolute("\\\\?\\UNC\\server\\share\\file"),
-    content=true,
-  )
-
-  // Device namespace paths
-  json_inspect(Path::is_absolute("\\\\.\\COM1"), content=true)
-  json_inspect(Path::is_absolute("\\\\.\\LPT1"), content=true)
-  json_inspect(Path::is_absolute("\\\\.\\PRN"), content=true)
-  json_inspect(Path::is_absolute("\\\\.\\AUX"), content=true)
-  json_inspect(Path::is_absolute("\\\\.\\NUL"), content=true)
-  json_inspect(Path::is_absolute("\\\\.\\CON"), content=true)
-  json_inspect(Path::is_absolute("\\\\.\\PhysicalDrive0"), content=true)
-
-  // Volume GUID paths
-  json_inspect(
-    Path::is_absolute("\\\\?\\Volume{12345678-1234-1234-1234-1234567890ab}\\"),
+    @win32.Path::is_absolute("\\\\?\\UNC\\server\\share"),
     content=true,
   )
   json_inspect(
-    Path::is_absolute(
-      "\\\\?\\Volume{12345678-1234-1234-1234-1234567890ab}\\temp",
+    @win32.Path::is_absolute("\\\\?\\UNC\\server\\share\\file"),
+    content=true,
+  )
+  json_inspect(@win32.Path::is_absolute("\\\\.\\COM1"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\.\\PhysicalDrive0"), content=true)
+  json_inspect(
+    @win32.Path::is_absolute(
+      "\\\\?\\Volume{12345678-1234-1234-1234-1234567890ab}\\",
     ),
     content=true,
   )
-
-  // Global root paths
-  json_inspect(
-    Path::is_absolute("\\\\?\\GLOBALROOT\\Device\\HarddiskVolume1\\"),
-    content=true,
-  )
-  json_inspect(
-    Path::is_absolute("\\\\?\\GLOBALROOT\\Device\\HarddiskVolume1\\temp"),
-    content=true,
-  )
-
-  // Relative paths
-  json_inspect(Path::is_absolute("temp"), content=false)
-  json_inspect(Path::is_absolute("temp\\file"), content=false)
-  json_inspect(Path::is_absolute(".\\temp"), content=false)
-  json_inspect(Path::is_absolute("..\\temp"), content=false)
-  json_inspect(Path::is_absolute("folder\\subfolder"), content=false)
-
-  // Edge cases with dots
-  json_inspect(Path::is_absolute("."), content=false)
-  json_inspect(Path::is_absolute(".."), content=false)
-  json_inspect(Path::is_absolute(".\\"), content=false)
-  json_inspect(Path::is_absolute("..\\"), content=false)
-  json_inspect(Path::is_absolute("\\."), content=true)
-  json_inspect(Path::is_absolute("\\.."), content=true)
-
-  // Case sensitivity tests (Windows is case-insensitive)
-  json_inspect(Path::is_absolute("c:\\"), content=true)
-  json_inspect(Path::is_absolute("C:\\"), content=true)
-  json_inspect(Path::is_absolute("z:\\temp"), content=true)
-  json_inspect(Path::is_absolute("Z:\\temp"), content=true)
+  json_inspect(@win32.Path::is_absolute("."), content=false)
+  json_inspect(@win32.Path::is_absolute(".."), content=false)
+  json_inspect(@win32.Path::is_absolute(".\\"), content=false)
+  json_inspect(@win32.Path::is_absolute("..\\"), content=false)
+  json_inspect(@win32.Path::is_absolute("\\."), content=true)
+  json_inspect(@win32.Path::is_absolute("\\.."), content=true)
 }
 
 ///|
-test "join edge cases" {
-  // Empty strings
-  inspect(Path::join("", ""), content="")
+test "join node fixtures" {
+  inspect(@win32.Path::join("a", "b"), content="a\\b")
+  inspect(@win32.Path::join("a", "\\b"), content="a\\b")
+  inspect(@win32.Path::join("C:\\a", "D:\\b"), content="C:\\a\\D:\\b")
+  inspect(@win32.Path::join("lhs", "C:rhs"), content="lhs\\C:rhs")
+  inspect(@win32.Path::join("C:lhs", "C:rhs"), content="C:lhs\\C:rhs")
+  inspect(@win32.Path::join("C:lhs", "D:rhs"), content="C:lhs\\D:rhs")
+  inspect(@win32.Path::join("", ""), content=".")
+  inspect(@win32.Path::join("a", ""), content="a")
+  inspect(@win32.Path::join("", "b"), content="b")
+  inspect(@win32.Path::join("", "C:\\abs"), content="C:\\abs")
+  inspect(@win32.Path::join("a", "b/c"), content="a\\b\\c")
+  inspect(@win32.Path::join("a\\", "b\\c"), content="a\\b\\c")
+  inspect(@win32.Path::join("a\\\\", "b"), content="a\\b")
+  inspect(@win32.Path::join("a", ".\\b"), content="a\\b")
+  inspect(@win32.Path::join("a", "..\\b"), content="b")
+  inspect(@win32.Path::join(".\\a", "b"), content="a\\b")
+  inspect(@win32.Path::join("..\\a", "b"), content="..\\a\\b")
+  inspect(@win32.Path::join("C:", "temp"), content="C:\\temp")
+  inspect(@win32.Path::join("C:\\", "temp"), content="C:\\temp")
+  inspect(@win32.Path::join("C:\\folder", "temp"), content="C:\\folder\\temp")
+  inspect(@win32.Path::join("C:folder", "temp"), content="C:folder\\temp")
   inspect(
-    Path::join("a", ""),
-    content=(
-      #|a
-    ),
+    @win32.Path::join("\\\\server1\\share1", "\\\\server2\\share2"),
+    content="\\\\server1\\share1\\server2\\share2",
   )
-  inspect(Path::join("", "b"), content="b")
-
-  // Both paths are absolute - second wins
-  inspect(Path::join("C:\\a", "D:\\b"), content="D:\\b")
-  inspect(Path::join("C:\\a\\c", "\\b"), content="\\b")
   inspect(
-    Path::join("\\\\server1\\share1", "\\\\server2\\share2"),
-    content="\\\\server2\\share2",
-  )
-
-  // Drive letter combinations
-  inspect(Path::join("C:", "temp"), content="C:\\temp")
-  inspect(Path::join("C:\\", "temp"), content="C:\\temp")
-  inspect(Path::join("C:\\folder", "temp"), content="C:\\folder\\temp")
-  inspect(Path::join("C:folder", "temp"), content="C:folder\\temp")
-
-  // Various separator combinations
-  inspect(Path::join("a", "b\\c"), content="a\\b\\c")
-  inspect(Path::join("a\\", "b\\c"), content="a\\b\\c")
-  inspect(Path::join("a\\\\", "b"), content="a\\\\b")
-  inspect(Path::join("a\\\\\\", "b"), content="a\\\\\\b")
-
-  // Relative path components
-  inspect(Path::join("a", ".\\b"), content="a\\.\\b")
-  inspect(Path::join("a", "..\\b"), content="a\\..\\b")
-  inspect(Path::join(".\\a", "b"), content=".\\a\\b")
-  inspect(Path::join("..\\a", "b"), content="..\\a\\b")
-
-  // UNC paths
-  inspect(
-    Path::join("\\\\server\\share", "folder"),
+    @win32.Path::join("//server/share", "folder"),
     content="\\\\server\\share\\folder",
   )
-  inspect(
-    Path::join("\\\\server\\share\\", "folder"),
-    content="\\\\server\\share\\folder",
-  )
-
-  // Verbatim paths
-  inspect(
-    Path::join("\\\\?\\C:\\temp", "file"),
-    content="\\\\?\\C:\\temp\\file",
-  )
-  inspect(
-    Path::join("\\\\?\\C:\\temp\\", "file"),
-    content="\\\\?\\C:\\temp\\file",
-  )
-
-  // Root paths
-  inspect(Path::join("\\", "a"), content="\\a")
-  inspect(Path::join("\\", "\\a"), content="\\a")
-  inspect(Path::join("\\\\", "a"), content="\\\\a")
-
-  // Hidden files
-  inspect(Path::join("a", ".hidden"), content="a\\.hidden")
-  inspect(Path::join("C:\\a", ".hidden"), content="C:\\a\\.hidden")
-
-  // Complex combinations
-  inspect(Path::join("a\\b", "..\\c"), content="a\\b\\..\\c")
-  inspect(Path::join("C:\\a\\b", "..\\c"), content="C:\\a\\b\\..\\c")
-  inspect(Path::join("", "C:\\abs"), content="C:\\abs")
-
-  // Multiple consecutive separators
-  inspect(Path::join("a\\\\b", "c"), content="a\\\\b\\c")
-  inspect(Path::join("a", "b\\\\c"), content="a\\b\\\\c")
-
-  // Special Windows device names
-  inspect(Path::join("C:\\temp", "CON"), content="C:\\temp\\CON")
-  inspect(Path::join("C:\\temp", "PRN.txt"), content="C:\\temp\\PRN.txt")
+  inspect(@win32.Path::join("\\", "a"), content="\\a")
+  inspect(@win32.Path::join("\\", "\\a"), content="\\a")
+  inspect(@win32.Path::join("\\\\", "a"), content="\\a")
+  inspect(@win32.Path::join("a\\b", "..\\c"), content="a\\c")
+  inspect(@win32.Path::join("C:\\a\\b", "..\\c"), content="C:\\a\\c")
+  inspect(@win32.Path::join("C:\\temp", "CON"), content="C:\\temp\\CON")
+  inspect(@win32.Path::join("C:\\temp", "PRN.txt"), content="C:\\temp\\PRN.txt")
+  inspect(@win32.Path::join("a", "C:"), content=".\\a\\C:")
+  inspect(@win32.Path::join("a", "C:\\b"), content=".\\a\\C:\\b")
 }
 
 ///|
-test "normalize edge cases" {
-  // Empty path
-  inspect(Path::normalize(""), content="")
-
-  // Simple dot resolution
-  inspect(Path::normalize("."), content="")
-  inspect(Path::normalize(".\\"), content="")
-  inspect(Path::normalize("a\\."), content="a")
-  inspect(Path::normalize(".\\a"), content="a")
-  inspect(Path::normalize(".\\a\\"), content="a")
-  inspect(Path::normalize("a\\.\\b"), content="a\\b")
-
-  // Double dot resolution
-  inspect(Path::normalize(".."), content="..")
-  inspect(Path::normalize("..\\"), content="..")
-  inspect(Path::normalize("a\\.."), content="")
-  inspect(Path::normalize("a\\..\\"), content="")
-  inspect(Path::normalize("..\\a"), content="..\\a")
-  inspect(Path::normalize("a\\..\\b"), content="b")
-  inspect(Path::normalize("a\\b\\.."), content="a")
-  inspect(Path::normalize("a\\b\\..\\"), content="a")
-  inspect(Path::normalize("a\\b\\..\\c"), content="a\\c")
-
-  // Multiple consecutive separators
-  inspect(Path::normalize("a\\\\b"), content="a\\b")
-  inspect(Path::normalize("a\\\\\\b"), content="a\\b")
-  inspect(Path::normalize("\\\\a\\\\b"), content="\\\\a\\\\b")
-  inspect(Path::normalize("\\\\\\a\\\\\\b"), content="\\\\\\a\\\\\\b")
-
-  // Drive letter paths
-  inspect(Path::normalize("C:\\.\\temp"), content="C:\\temp")
-  inspect(Path::normalize("C:\\..\\temp"), content="C:\\temp")
-  inspect(Path::normalize("C:\\folder\\..\\temp"), content="C:\\temp")
-  inspect(Path::normalize("C:temp\\.\\file"), content="C:temp\\file")
-
-  // UNC path normalization
+test "normalize node fixtures" {
+  inspect(@win32.Path::normalize(""), content=".")
+  inspect(@win32.Path::normalize("."), content=".")
+  inspect(@win32.Path::normalize(".\\"), content=".\\")
+  inspect(@win32.Path::normalize("a\\."), content="a")
+  inspect(@win32.Path::normalize("a\\.\\b"), content="a\\b")
+  inspect(@win32.Path::normalize(".\\a"), content="a")
+  inspect(@win32.Path::normalize(".\\a\\"), content="a\\")
+  inspect(@win32.Path::normalize(".."), content="..")
+  inspect(@win32.Path::normalize("..\\"), content="..\\")
+  inspect(@win32.Path::normalize("a\\.."), content=".")
+  inspect(@win32.Path::normalize("a\\..\\"), content=".\\")
+  inspect(@win32.Path::normalize("..\\a"), content="..\\a")
+  inspect(@win32.Path::normalize("a\\..\\b"), content="b")
+  inspect(@win32.Path::normalize("a\\b\\.."), content="a")
+  inspect(@win32.Path::normalize("a\\b\\..\\"), content="a\\")
+  inspect(@win32.Path::normalize("a\\b\\..\\c"), content="a\\c")
+  inspect(@win32.Path::normalize("a\\\\b"), content="a\\b")
+  inspect(@win32.Path::normalize("a\\\\\\b"), content="a\\b")
+  inspect(@win32.Path::normalize("a/b//c"), content="a\\b\\c")
+  inspect(@win32.Path::normalize("a\\b\\c\\"), content="a\\b\\c\\")
+  inspect(@win32.Path::normalize("a\\.\\b\\..\\c\\"), content="a\\c\\")
+  inspect(@win32.Path::normalize("C:\\.\\temp"), content="C:\\temp")
+  inspect(@win32.Path::normalize("C:\\..\\temp"), content="C:\\temp")
+  inspect(@win32.Path::normalize("C:\\folder\\..\\temp"), content="C:\\temp")
+  inspect(@win32.Path::normalize("C:temp\\.\\file"), content="C:temp\\file")
+  inspect(@win32.Path::normalize("\\."), content="\\")
+  inspect(@win32.Path::normalize("\\./"), content="\\")
+  inspect(@win32.Path::normalize("\\.."), content="\\")
+  inspect(@win32.Path::normalize("\\..\\"), content="\\")
+  inspect(@win32.Path::normalize("\\a\\.."), content="\\")
+  inspect(@win32.Path::normalize("\\a\\..\\"), content="\\")
+  inspect(@win32.Path::normalize("\\a\\..\\b"), content="\\b")
+  inspect(@win32.Path::normalize("///server/share"), content="\\server\\share")
   inspect(
-    Path::normalize("\\\\server\\share\\.\\folder"),
+    @win32.Path::normalize("\\\\server\\share\\.\\folder"),
     content="\\\\server\\share\\folder",
   )
   inspect(
-    Path::normalize("\\\\server\\share\\folder\\..\\file"),
+    @win32.Path::normalize("\\\\server\\share\\folder\\..\\file"),
     content="\\\\server\\share\\file",
   )
-
-  // Complex combinations
-  inspect(Path::normalize("a\\.\\b\\..\\c"), content="a\\c")
-  inspect(Path::normalize(".\\a\\..\\b\\.\\c"), content="b\\c")
-  inspect(Path::normalize("a\\b\\..\\..\\c"), content="c")
-  inspect(Path::normalize("a\\b\\..\\..\\..\\c"), content="..\\c")
-
-  // Root paths with dots
-  inspect(Path::normalize("\\."), content="\\")
-  inspect(Path::normalize("\\./"), content="\\./")
-  inspect(Path::normalize("\\.."), content="\\")
-  inspect(Path::normalize("\\..\\"), content="\\")
-  inspect(Path::normalize("\\a\\.."), content="\\")
-  inspect(Path::normalize("\\a\\..\\"), content="\\")
-  inspect(Path::normalize("\\a\\..\\b"), content="\\b")
-
-  // Preserve trailing backslashes where appropriate
-  inspect(Path::normalize("a\\b\\c\\"), content="a\\b\\c")
-  inspect(Path::normalize("a\\.\\b\\..\\c\\"), content="a\\c")
-
-  // Hidden files
-  inspect(Path::normalize(".\\.hidden"), content=".hidden")
-  inspect(Path::normalize("a\\.\\.hidden"), content="a\\.hidden")
-  inspect(Path::normalize("a\\..\\..hidden"), content="..hidden")
-
-  // Verbatim paths (should preserve structure)
   inspect(
-    Path::normalize("\\\\?\\C:\\temp\\.\\file"),
+    @win32.Path::normalize("//server/share//folder"),
+    content="\\\\server\\share\\folder",
+  )
+  inspect(@win32.Path::normalize(".\\.hidden"), content=".hidden")
+  inspect(@win32.Path::normalize("a\\.\\.hidden"), content="a\\.hidden")
+  inspect(@win32.Path::normalize("a\\..\\..hidden"), content="..hidden")
+  inspect(
+    @win32.Path::normalize("\\\\?\\C:\\temp\\.\\file"),
     content="\\\\?\\C:\\temp\\file",
   )
   inspect(
-    Path::normalize("\\\\?\\UNC\\server\\share\\folder\\..\\file"),
+    @win32.Path::normalize("\\\\?\\UNC\\server\\share\\folder\\..\\file"),
     content="\\\\?\\UNC\\server\\share\\file",
+  )
+  inspect(
+    @win32.Path::normalize("\\\\?\\UNC\\server\\share\\.."),
+    content="\\\\?\\UNC\\server",
+  )
+  inspect(
+    @win32.Path::normalize("\\\\?\\UNC\\server\\share\\folder\\.."),
+    content="\\\\?\\UNC\\server\\share",
+  )
+  inspect(@win32.Path::normalize("\\\\?\\foo\\.."), content="\\\\?\\")
+  inspect(@win32.Path::normalize("\\\\?\\foo\\bar\\.."), content="\\\\?\\foo")
+  inspect(@win32.Path::normalize("\\\\.\\COM1\\.."), content="\\\\.\\")
+  inspect(@win32.Path::normalize("\\\\.\\COM1\\bar\\.."), content="\\\\.\\COM1")
+  inspect(@win32.Path::normalize("\\\\?\\Volume{abc}\\.."), content="\\\\?\\")
+  inspect(
+    @win32.Path::normalize("\\\\?\\Volume{abc}\\bar\\.."),
+    content="\\\\?\\Volume{abc}",
+  )
+  inspect(@win32.Path::normalize("\\\\?\\C:\\foo\\.."), content="\\\\?\\C:")
+  inspect(@win32.Path::normalize("\\\\?\\C:\\.."), content="\\\\?\\")
+  inspect(
+    @win32.Path::normalize("\\\\?\\UNC\\server\\"),
+    content="\\\\?\\UNC\\server\\",
+  )
+  inspect(@win32.Path::normalize("C:\\temp\\CON"), content="C:\\temp\\CON")
+  inspect(
+    @win32.Path::normalize("C:\\temp\\PRN.txt"),
+    content="C:\\temp\\PRN.txt",
+  )
+  inspect(@win32.Path::normalize("a\\C:"), content=".\\a\\C:")
+  inspect(@win32.Path::normalize("a\\C:\\b"), content=".\\a\\C:\\b")
+  inspect(
+    @win32.Path::normalize("foo\\bar\\D:\\baz"),
+    content=".\\foo\\bar\\D:\\baz",
   )
 }
 
 ///|
-test "relative edge cases" {
-  // Same paths
-  let same1 = "C:\\Users\\user"
-  let same2 = "C:\\Users\\user"
-  inspect(Path::relative(base=same1, same2), content="")
-
-  // Same paths with different normalization
-  inspect(Path::relative(base="C:\\a\\b", "C:\\a\\.\\b"), content="")
-  inspect(Path::relative(base="C:\\a\\b", "C:\\a\\c\\..\\b"), content="")
-
-  // Different drives should return empty (different prefixes)
-  inspect(Path::relative(base="C:\\temp", "D:\\temp"), content="")
-  inspect(Path::relative(base="C:\\Users", "D:\\Files"), content="")
-
-  // Root to various paths
-  inspect(Path::relative(base="C:\\", "C:\\Users"), content="Users")
-  inspect(Path::relative(base="C:\\Users", "C:\\"), content="..")
-
-  // Deep nesting
+test "relative node fixtures" {
   inspect(
-    Path::relative(base="C:\\a\\b\\c\\d", "C:\\a\\b\\e\\f"),
+    @win32.Path::relative(base="C:\\Users\\user", "C:\\Users\\user\\proj"),
+    content="proj",
+  )
+  inspect(
+    @win32.Path::relative(base="C:\\Users\\user\\proj", "C:\\Users\\user"),
+    content="..",
+  )
+  inspect(
+    @win32.Path::relative(base="C:\\Users\\user", "C:\\Users\\user"),
+    content="",
+  )
+  inspect(@win32.Path::relative(base="C:\\a\\b", "C:\\a\\.\\b"), content="")
+  inspect(@win32.Path::relative(base="C:\\a\\b", "C:\\a\\c\\..\\b"), content="")
+  inspect(
+    @win32.Path::relative(base="C:\\temp", "D:\\temp"),
+    content="D:\\temp",
+  )
+  inspect(
+    @win32.Path::relative(base="C:\\Users", "D:\\Files"),
+    content="D:\\Files",
+  )
+  inspect(@win32.Path::relative(base="C:\\", "C:\\Users"), content="Users")
+  inspect(@win32.Path::relative(base="C:\\Users", "C:\\"), content="..")
+  inspect(
+    @win32.Path::relative(base="C:\\a\\b\\c\\d", "C:\\a\\b\\e\\f"),
     content="..\\..\\e\\f",
   )
   inspect(
-    Path::relative(base="C:\\a\\b\\c\\d\\e", "C:\\a\\f"),
+    @win32.Path::relative(base="C:\\a\\b\\c\\d\\e", "C:\\a\\f"),
     content="..\\..\\..\\..\\f",
   )
-
-  // Hidden files and directories
   inspect(
-    Path::relative(base="C:\\Users\\.config", "C:\\Users\\.local"),
+    @win32.Path::relative(base="C:\\Users\\.config", "C:\\Users\\.local"),
     content="..\\.local",
   )
   inspect(
-    Path::relative(base="C:\\Users", "C:\\Users\\.hidden"),
+    @win32.Path::relative(base="C:\\Users", "C:\\Users\\.hidden"),
     content=".hidden",
   )
-
-  // Paths with dots
   inspect(
-    Path::relative(base="C:\\Users\\user", "C:\\Users\\user\\."),
+    @win32.Path::relative(base="C:\\Users\\user", "C:\\Users\\user\\."),
     content="",
   )
   inspect(
-    Path::relative(base="C:\\Users\\user\\.", "C:\\Users\\user"),
+    @win32.Path::relative(base="C:\\Users\\user\\.", "C:\\Users\\user"),
     content="",
   )
   inspect(
-    Path::relative(base="C:\\Users\\user", "C:\\Users\\user\\.."),
+    @win32.Path::relative(base="C:\\Users\\user", "C:\\Users\\user\\.."),
     content="..",
   )
-
-  // UNC paths
   inspect(
-    Path::relative(
+    @win32.Path::relative(
       base="\\\\server\\share\\folder1",
       "\\\\server\\share\\folder2",
     ),
     content="..\\folder2",
   )
   inspect(
-    Path::relative(base="\\\\server1\\share", "\\\\server2\\share"),
-    content="",
-  ) // Different prefixes
-
-  // Complex relative navigation
+    @win32.Path::relative(base="c:\\temp", "C:\\temp\\file"),
+    content="file",
+  )
+  inspect(@win32.Path::relative(base="C:\\Ä", "C:\\ä"), content="")
   inspect(
-    Path::relative(base="C:\\a\\b\\c", "C:\\a\\b\\c\\..\\d"),
-    content="..\\d",
+    @win32.Path::relative(base="\\\\server\\share", "\\\\server\\other\\file"),
+    content="..\\other\\file",
   )
   inspect(
-    Path::relative(base="C:\\a\\b\\c\\..\\d", "C:\\a\\b\\c"),
-    content="..\\c",
+    @win32.Path::relative(
+      base="\\\\server\\share\\folder",
+      "\\\\server\\other\\file",
+    ),
+    content="..\\..\\other\\file",
   )
-
-  // Mixed case drives (Windows is case-insensitive, but let's test)
-  inspect(Path::relative(base="c:\\temp", "C:\\temp\\file"), content="")
-  inspect(Path::relative(base="C:\\TEMP", "c:\\temp\\FILE"), content="")
+  inspect(
+    @win32.Path::relative(base="\\\\server1\\share", "\\\\server2\\share\\file"),
+    content="\\\\server2\\share\\file",
+  )
+  inspect(
+    @win32.Path::relative(
+      base="\\\\?\\UNC\\server\\share",
+      "\\\\?\\UNC\\server\\other\\file",
+    ),
+    content="..\\other\\file",
+  )
+  inspect(@win32.Path::relative(base="C:\\a", "C:\\b"), content="..\\b")
+  inspect(
+    @win32.Path::relative(base="C:\\a\\b", "C:\\c\\d"),
+    content="..\\..\\c\\d",
+  )
+  inspect(@win32.Path::relative(base="C:\\a\\b", "C:\\a\\c"), content="..\\c")
 }
 
 ///|
-test "resolve edge cases" {
-  // Already absolute paths should be normalized
-  inspect(Path::resolve("C:\\a\\.\\b"), content="C:\\a\\b")
-  inspect(Path::resolve("C:\\a\\..\\b"), content="C:\\b")
-  inspect(Path::resolve("C:\\a\\b\\..\\..\\c"), content="C:\\c")
+test "relative unicode case folding" {
+  inspect(@win32.Path::relative(base="C:\\Α", "C:\\α"), content="")
+  inspect(@win32.Path::relative(base="C:\\А", "C:\\а"), content="")
+  inspect(@win32.Path::relative(base="C:\\Š", "C:\\š"), content="")
+  inspect(@win32.Path::relative(base="C:\\K", "C:\\k"), content="")
+  inspect(@win32.Path::relative(base="C:\\𐐀", "C:\\𐐨"), content="")
+  inspect(@win32.Path::relative(base="C:\\Α", "C:\\Β"), content="..\\Β")
+}
 
-  // UNC paths
+///|
+test "resolve absolute fixtures" {
+  inspect(@win32.Path::resolve("C:\\a\\.\\b"), content="C:\\a\\b")
+  inspect(@win32.Path::resolve("C:\\a\\..\\b"), content="C:\\b")
+  inspect(@win32.Path::resolve("C:\\a\\b\\..\\..\\c"), content="C:\\c")
+  inspect(@win32.Path::resolve("C:\\a\\..\\b\\c"), content="C:\\b\\c")
   inspect(
-    Path::resolve("\\\\server\\share\\.\\file"),
+    @win32.Path::resolve("\\\\server\\share\\.\\file"),
     content="\\\\server\\share\\file",
   )
   inspect(
-    Path::resolve("\\\\server\\share\\folder\\..\\file"),
-    content="\\\\server\\share\\file",
-  )
-
-  // Relative paths with current drive
-  // Note: These tests assume we're running on Windows with a current drive
-  // In cross-platform testing, these might need to be conditional
-
-  // Verbatim paths
-  inspect(
-    Path::resolve("\\\\?\\C:\\temp\\.\\file"),
+    @win32.Path::resolve("\\\\?\\C:\\temp\\.\\file"),
     content="\\\\?\\C:\\temp\\file",
   )
 }
 
 ///|
-test "constants and separators" {
-  // Test delimiter constant (semicolon on Windows)
-  inspect(delimiter, content=";")
-
-  // Test separator constant (backslash on Windows)
-  inspect(sep, content="\\")
-}
-
-///|
-test "Windows-specific path behaviors" {
-  // Test case insensitivity awareness (functions should handle but preserve case)
-  inspect(Path::basename("C:\\Temp\\File.TXT"), content="File.TXT")
-  inspect(Path::dirname("C:\\TEMP\\file.txt"), content="C:\\TEMP")
-  inspect(Path::extname("FILE.EXE"), content=".EXE")
-
-  // Test drive letter edge cases
-  json_inspect(Path::is_absolute("A:"), content=false) // Relative to current dir on drive A
-  json_inspect(Path::is_absolute("Z:\\"), content=true) // Root of drive Z
-  inspect(Path::join("C:", "temp"), content="C:\\temp") // Relative path on drive C
-  inspect(Path::join("C:\\", "temp"), content="C:\\temp") // Absolute path on drive C
-
-  // Test UNC path components
-  inspect(Path::basename("\\\\server\\share"), content="")
-  inspect(Path::dirname("\\\\server\\share"), content="\\\\server\\share")
-  inspect(Path::dirname("\\\\server"), content="\\\\")
-
-  // Test verbatim path handling
-  inspect(Path::basename("\\\\?\\C:\\very\\long\\path\\file"), content="file")
+test "resolve drops trailing separators except regular roots" {
+  inspect(@win32.Path::resolve("C:\\a\\"), content="C:\\a")
+  inspect(@win32.Path::resolve("C:\\a\\b\\"), content="C:\\a\\b")
   inspect(
-    Path::dirname("\\\\?\\C:\\very\\long\\path\\file"),
-    content="\\\\?\\C:\\very\\long\\path",
+    @win32.Path::resolve("\\\\server\\share\\file\\"),
+    content="\\\\server\\share\\file",
   )
-
-  // Test device namespace paths
-  inspect(Path::basename("\\\\.\\COM1"), content="")
-  inspect(Path::dirname("\\\\.\\COM1"), content="\\\\.\\COM1")
+  inspect(@win32.Path::resolve("\\\\?\\C:\\temp\\"), content="\\\\?\\C:\\temp")
+  inspect(
+    @win32.Path::resolve("\\\\?\\UNC\\server\\share\\file\\"),
+    content="\\\\?\\UNC\\server\\share\\file",
+  )
+  inspect(@win32.Path::resolve("\\\\?\\C:\\"), content="\\\\?\\C:")
+  inspect(
+    @win32.Path::resolve("\\\\?\\UNC\\server\\share\\"),
+    content="\\\\?\\UNC\\server\\share",
+  )
+  inspect(
+    @win32.Path::resolve("\\\\?\\UNC\\server\\"),
+    content="\\\\?\\UNC\\server",
+  )
+  inspect(@win32.Path::resolve("\\\\.\\COM1\\"), content="\\\\.\\COM1")
+  inspect(@win32.Path::resolve("C:\\"), content="C:\\")
+  inspect(
+    @win32.Path::resolve("\\\\server\\share\\"),
+    content="\\\\server\\share\\",
+  )
 }
 
 ///|
-test "join/windows relative path but specifies drive letter" {
-  inspect(Path::join("lhs", "C:rhs"), content="C:rhs")
-  inspect(Path::join("C:lhs", "C:rhs"), content="C:lhs\\rhs")
-  inspect(Path::join("C:lhs", "D:rhs"), content="D:rhs")
+fn test_is_win_sep_at(path : String, index : Int32) -> Bool {
+  match path.get_char(index) {
+    Some('\\' | '/') => true
+    _ => false
+  }
+}
+
+///|
+fn test_has_win_drive(path : String) -> Bool {
+  if path.length() < 2 || path.get_char(1) != Some(':') {
+    false
+  } else {
+    match path.get_char(0) {
+      Some(ch) => ch.is_ascii_alphabetic()
+      _ => false
+    }
+  }
+}
+
+///|
+fn test_current_dir_for_drive(drive : String) -> @win32.Path {
+  let cwd = @env.current_dir().unwrap()
+  if test_has_win_drive(cwd) &&
+    !cwd[0:2].equal_ignore_ascii_case(drive) &&
+    cwd.length() > 2 &&
+    test_is_win_sep_at(cwd, 2) {
+    @win32.Path::normalize(drive + "\\")
+  } else if !test_has_win_drive(cwd) &&
+    cwd.length() > 0 &&
+    test_is_win_sep_at(cwd, 0) {
+    @win32.Path::normalize(drive + cwd)
+  } else if !test_has_win_drive(cwd) {
+    @win32.Path::normalize(drive + "\\" + cwd)
+  } else {
+    @win32.Path::normalize(cwd)
+  }
+}
+
+///|
+test "resolve drive-relative paths from current directory" {
+  let c_cwd = test_current_dir_for_drive("C:")
+  inspect(@win32.Path::resolve("C:"), content=Show::to_string(c_cwd))
+  inspect(@win32.Path::resolve("C:."), content=Show::to_string(c_cwd))
+  inspect(@win32.Path::resolve("C:a"), content=Show::to_string(c_cwd.join("a")))
+  inspect(
+    @win32.Path::resolve("C:a\\..\\b"),
+    content=Show::to_string(c_cwd.join("b")),
+  )
+  inspect(
+    @win32.Path::resolve("D:a"),
+    content=Show::to_string(test_current_dir_for_drive("D:").join("a")),
+  )
+}
+
+///|
+test "constants and separators" {
+  inspect(@win32.delimiter, content=";")
+  inspect(@win32.sep, content="\\")
+}
+
+///|
+test "basename extreme" {
+  inspect(@win32.Path::basename("a\\/"), content="a")
+  inspect(@win32.Path::basename("a/\\"), content="a")
+  inspect(@win32.Path::basename("a\\\\/"), content="a")
+  inspect(@win32.Path::basename("a///"), content="a")
+  inspect(@win32.Path::basename("\\\\?\\C:\\"), content="C:")
+  inspect(@win32.Path::basename("\\\\?\\C:"), content="C:")
+  inspect(@win32.Path::basename("\\\\?\\"), content="?")
+  inspect(@win32.Path::basename("\\\\.\\"), content=".")
+  inspect(@win32.Path::basename("\\\\.\\COM1"), content="COM1")
+  inspect(@win32.Path::basename("C:a\\/b"), content="b")
+  inspect(@win32.Path::basename("C:\\a\\//b"), content="b")
+  inspect(@win32.Path::basename("//server\\share/"), content="share")
+  inspect(@win32.Path::basename("\\\\server//share"), content="share")
+  inspect(@win32.Path::basename(" \\\\a\\b "), content="b ")
+  inspect(@win32.Path::basename("C:\\\\"), content="")
+  inspect(@win32.Path::basename("C:\\\\\\"), content="")
+  inspect(@win32.Path::basename("C:\\a\\b."), content="b.")
+  inspect(@win32.Path::basename("C:\\a\\b.."), content="b..")
+  inspect(@win32.Path::basename("C:\\a\\.."), content="..")
+  inspect(@win32.Path::basename("C:\\a\\."), content=".")
+  inspect(@win32.Path::basename("C:\\目录\\文件.txt"), content="文件.txt")
+  inspect(@win32.Path::basename("C:\\a\\😀.txt"), content="😀.txt")
+  inspect(@win32.Path::basename("a\tb"), content="a\tb")
+  inspect(@win32.Path::basename("a b\\c d"), content="c d")
+  inspect(@win32.Path::basename("C:\\a\\b\\c.."), content="c..")
+  inspect(@win32.Path::basename("C:a\\b\\.."), content="..")
+  inspect(@win32.Path::basename("a\\b\\..\\"), content="..")
+}
+
+///|
+test "dirname extreme" {
+  inspect(@win32.Path::dirname("a\\/"), content=".")
+  inspect(@win32.Path::dirname("a/\\"), content=".")
+  inspect(@win32.Path::dirname("a\\\\/"), content=".")
+  inspect(@win32.Path::dirname("a///"), content=".")
+  inspect(@win32.Path::dirname("\\\\?\\C:\\"), content="\\\\?\\C:\\")
+  inspect(@win32.Path::dirname("\\\\?\\C:"), content="\\\\?\\C:")
+  inspect(@win32.Path::dirname("\\\\?\\C:\\.."), content="\\\\?\\C:\\")
+  inspect(
+    @win32.Path::dirname("\\\\?\\C:\\temp\\..\\file"),
+    content="\\\\?\\C:\\temp\\..",
+  )
+  inspect(
+    @win32.Path::dirname("\\\\?\\UNC\\server\\.."),
+    content="\\\\?\\UNC\\server",
+  )
+  inspect(
+    @win32.Path::dirname("\\\\?\\UNC\\server\\share\\.."),
+    content="\\\\?\\UNC\\server\\share",
+  )
+  // Node treats a bare `\\?\`/`\\.\` prefix as a UNC path with hostname
+  // `?`/`.`; keep the full prefix instead.
+  inspect(@win32.Path::dirname("\\\\?\\"), content="\\\\?\\")
+  inspect(@win32.Path::dirname("\\\\.\\"), content="\\\\.\\")
+  inspect(@win32.Path::dirname("\\\\.\\COM1"), content="\\\\.\\COM1")
+  inspect(@win32.Path::dirname("C:a\\/b"), content="C:a\\")
+  inspect(@win32.Path::dirname("C:\\a\\//b"), content="C:\\a\\/")
+  inspect(@win32.Path::dirname("//server\\share/"), content="//server\\share/")
+  inspect(
+    @win32.Path::dirname("\\\\server//share"),
+    content="\\\\server//share",
+  )
+  inspect(@win32.Path::dirname(" \\\\a\\b "), content=" \\\\a")
+  inspect(@win32.Path::dirname("C:\\\\"), content="C:\\")
+  inspect(@win32.Path::dirname("C:\\\\\\"), content="C:\\")
+  inspect(@win32.Path::dirname("C:\\a\\b."), content="C:\\a")
+  inspect(@win32.Path::dirname("C:\\a\\b.."), content="C:\\a")
+  inspect(@win32.Path::dirname("C:\\a\\.."), content="C:\\a")
+  inspect(@win32.Path::dirname("C:\\a\\."), content="C:\\a")
+  inspect(@win32.Path::dirname("C:\\目录\\文件.txt"), content="C:\\目录")
+  inspect(@win32.Path::dirname("C:\\a\\😀.txt"), content="C:\\a")
+  inspect(@win32.Path::dirname("a\tb"), content=".")
+  inspect(@win32.Path::dirname("a b\\c d"), content="a b")
+  inspect(@win32.Path::dirname("///"), content="/")
+  inspect(@win32.Path::dirname("////"), content="/")
+  inspect(@win32.Path::dirname("\\\\\\"), content="\\")
+  inspect(@win32.Path::dirname("\\\\server"), content="\\")
+  inspect(@win32.Path::dirname("\\\\server\\"), content="\\")
+  inspect(
+    @win32.Path::dirname("\\\\server\\share\\.."),
+    content="\\\\server\\share\\",
+  )
+  inspect(@win32.Path::dirname("C:\\a\\b\\c\\..\\"), content="C:\\a\\b\\c")
+  inspect(@win32.Path::dirname("C:\\a\\b\\c.."), content="C:\\a\\b")
+  inspect(@win32.Path::dirname("C:a\\b\\.."), content="C:a\\b")
+  inspect(
+    @win32.Path::dirname("\\\\server\\share\\folder\\..\\"),
+    content="\\\\server\\share\\folder",
+  )
+}
+
+///|
+test "extname extreme" {
+  inspect(@win32.Path::extname("a\\/"), content="")
+  inspect(@win32.Path::extname("C:\\a\\b.."), content=".")
+  inspect(@win32.Path::extname("C:\\a\\b."), content=".")
+  inspect(@win32.Path::extname("C:\\a\\.."), content="")
+  inspect(@win32.Path::extname("C:\\a\\."), content="")
+  inspect(@win32.Path::extname("C:\\a\\.hidden"), content="")
+  inspect(@win32.Path::extname("C:\\a\\..hidden"), content=".hidden")
+  inspect(@win32.Path::extname(".."), content="")
+  inspect(@win32.Path::extname("..."), content=".")
+  inspect(@win32.Path::extname("C:\\目录\\文件.txt"), content=".txt")
+  inspect(@win32.Path::extname("C:\\a\\😀.txt"), content=".txt")
+  inspect(@win32.Path::extname("C:\\a\\b.tar.gz"), content=".gz")
+  inspect(@win32.Path::extname("a b\\c d.txt"), content=".txt")
+  inspect(@win32.Path::extname("C:\\a\\b.txt\\"), content=".txt")
+  inspect(@win32.Path::extname("\\\\?\\C:\\a\\b.c"), content=".c")
+  inspect(@win32.Path::extname("C:\\a\\.\\b.c"), content=".c")
+  inspect(@win32.Path::extname("C:\\a\\..\\b."), content=".")
+  inspect(@win32.Path::extname("a.b\\c"), content="")
+  inspect(@win32.Path::extname("C:\\a\\b\\"), content="")
+  inspect(@win32.Path::extname("C:\\a\\b\\c.txt\\\\"), content=".txt")
+}
+
+///|
+test "root extreme" {
+  // Node returns `\` for bare `\\?\`/`\\.\` prefixes (it parses them as a
+  // UNC host); keep the full prefix instead.
+  inspect(@win32.Path::root("\\\\?\\"), content="\\\\?\\")
+  inspect(@win32.Path::root("\\\\.\\"), content="\\\\.\\")
+  inspect(@win32.Path::root("\\\\?\\C:"), content="\\\\?\\C:")
+  inspect(@win32.Path::root("\\\\?\\C:\\"), content="\\\\?\\C:\\")
+  inspect(@win32.Path::root("\\\\.\\COM1"), content="\\\\.\\COM1")
+  inspect(@win32.Path::root("///"), content="/")
+  inspect(@win32.Path::root("////"), content="/")
+  inspect(@win32.Path::root("\\\\\\"), content="\\")
+  inspect(@win32.Path::root("C:\\\\"), content="C:\\")
+  inspect(@win32.Path::root("C:\\\\\\"), content="C:\\")
+  inspect(@win32.Path::root("\\\\server"), content="\\")
+  inspect(@win32.Path::root("\\\\server\\"), content="\\")
+  inspect(@win32.Path::root("\\\\server\\share"), content="\\\\server\\share")
+  inspect(
+    @win32.Path::root("\\\\server\\share\\"),
+    content="\\\\server\\share\\",
+  )
+  inspect(@win32.Path::root("c:/temp"), content="c:/")
+  inspect(@win32.Path::root("\\\\?\\UNC"), content="\\\\?\\UNC")
+  inspect(@win32.Path::root("\\\\?\\UNC\\server"), content="\\\\?\\UNC\\")
+  inspect(
+    @win32.Path::root("\\\\?\\UNC\\server\\share\\file"),
+    content="\\\\?\\UNC\\",
+  )
+}
+
+///|
+test "is_absolute extreme" {
+  json_inspect(@win32.Path::is_absolute("\\\\?\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\.\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("///"), content=true)
+  json_inspect(@win32.Path::is_absolute("////"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("C:\\\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("C:\\\\\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("c:/temp"), content=true)
+  json_inspect(@win32.Path::is_absolute(" \\\\a"), content=false)
+  json_inspect(@win32.Path::is_absolute("a\\\\"), content=false)
+  json_inspect(@win32.Path::is_absolute("\\\\?\\C:"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\?\\C:\\"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\server"), content=true)
+  json_inspect(@win32.Path::is_absolute("\\\\server\\"), content=true)
+}
+
+///|
+test "normalize extreme" {
+  inspect(@win32.Path::normalize("a\\..\\..\\.."), content="..\\..")
+  inspect(@win32.Path::normalize("..\\..\\a"), content="..\\..\\a")
+  inspect(@win32.Path::normalize("C:\\a\\..\\..\\b"), content="C:\\b")
+  inspect(@win32.Path::normalize("C:.."), content="C:..")
+  inspect(@win32.Path::normalize("C:."), content="C:.")
+  inspect(@win32.Path::normalize("C:..\\..\\a"), content="C:..\\..\\a")
+  inspect(@win32.Path::normalize("C:\\..\\.."), content="C:\\")
+  inspect(@win32.Path::normalize("\\..\\.."), content="\\")
+  inspect(@win32.Path::normalize(".\\.."), content="..")
+  inspect(@win32.Path::normalize("..\\."), content="..")
+  inspect(@win32.Path::normalize("a\\\\..\\b"), content="b")
+  inspect(@win32.Path::normalize("..\\a\\.."), content="..")
+  inspect(@win32.Path::normalize("C:\\a\\\\.."), content="C:\\")
+  inspect(@win32.Path::normalize("C:\\a\\..\\.."), content="C:\\")
+  inspect(
+    @win32.Path::normalize("\\\\server\\share\\..\\..\\.."),
+    content="\\\\server\\share\\",
+  )
+  inspect(
+    @win32.Path::normalize("\\\\server\\..\\.."),
+    content="\\\\server\\..\\",
+  )
+  inspect(
+    @win32.Path::normalize("\\\\?\\C:\\temp\\..\\file"),
+    content="\\\\?\\C:\\file",
+  )
+  inspect(
+    @win32.Path::normalize("\\\\?\\UNC\\server\\share\\..\\.."),
+    content="\\\\?\\UNC",
+  )
+  inspect(
+    @win32.Path::normalize("\\\\?\\UNC\\server\\.."),
+    content="\\\\?\\UNC",
+  )
+  inspect(@win32.Path::normalize("\\\\?\\..\\a"), content="\\\\?\\a")
+  inspect(@win32.Path::normalize("\\\\.\\..\\a"), content="\\\\.\\a")
+  inspect(@win32.Path::normalize("\\\\.\\COM1\\..\\..\\a"), content="\\\\.\\a")
+  // Node normalizes bare `\\?\`/`\\.\` prefixes into `\?\`/`\`; keep the
+  // full prefix instead.
+  inspect(@win32.Path::normalize("\\\\?\\"), content="\\\\?\\")
+  inspect(@win32.Path::normalize("\\\\.\\"), content="\\\\.\\")
+  inspect(@win32.Path::normalize("//"), content="\\")
+  inspect(@win32.Path::normalize("///"), content="\\")
+  inspect(@win32.Path::normalize("////"), content="\\")
+  inspect(@win32.Path::normalize("\\\\\\"), content="\\")
+  inspect(@win32.Path::normalize("C:\\\\"), content="C:\\")
+  inspect(@win32.Path::normalize("C:\\\\\\"), content="C:\\")
+  inspect(@win32.Path::normalize("C::\\foo"), content="C::\\foo")
+  inspect(@win32.Path::normalize("a:b"), content="a:b")
+  inspect(@win32.Path::normalize("a::b"), content="a::b")
+  inspect(@win32.Path::normalize("C::"), content="C::")
+  inspect(
+    @win32.Path::normalize("\\\\server\\share\\"),
+    content="\\\\server\\share\\",
+  )
+  inspect(@win32.Path::normalize("\\\\?\\C:"), content="\\\\?\\C:")
+  inspect(@win32.Path::normalize("C:a\\..\\.."), content="C:..")
+  inspect(@win32.Path::normalize("C:a\\..\\b"), content="C:b")
+  inspect(@win32.Path::normalize("\\\\?\\C:\\.."), content="\\\\?\\")
+  inspect(@win32.Path::normalize("..."), content="...")
+  inspect(@win32.Path::normalize("...."), content="....")
+  inspect(@win32.Path::normalize("C:\\...\\a"), content="C:\\...\\a")
+  inspect(@win32.Path::normalize("C:\\a\\...\\b"), content="C:\\a\\...\\b")
+  inspect(@win32.Path::normalize("C:\\a\\b\\c\\..\\"), content="C:\\a\\b\\")
+  inspect(
+    @win32.Path::normalize("\\\\server\\share\\folder\\..\\"),
+    content="\\\\server\\share\\",
+  )
+  inspect(@win32.Path::normalize("C:\\a\\"), content="C:\\a\\")
+  inspect(@win32.Path::normalize("C:\\\\a\\\\"), content="C:\\a\\")
+  inspect(@win32.Path::normalize("a\\b\\..\\"), content="a\\")
+  inspect(@win32.Path::normalize("C:\\a\\b\\c.."), content="C:\\a\\b\\c..")
+  inspect(@win32.Path::normalize("C:a\\b\\.."), content="C:a")
+}
+
+///|
+test "join extreme" {
+  inspect(
+    @win32.Path::join("\\\\?\\C:\\temp", "file"),
+    content="\\\\?\\C:\\temp\\file",
+  )
+  inspect(
+    @win32.Path::join("\\\\?\\C:\\temp", "\\file"),
+    content="\\\\?\\C:\\temp\\file",
+  )
+  inspect(
+    @win32.Path::join("\\\\server\\share", "\\file"),
+    content="\\\\server\\share\\file",
+  )
+  inspect(@win32.Path::join("C:", ""), content="C:.")
+  inspect(@win32.Path::join("C:", "a"), content="C:\\a")
+  inspect(@win32.Path::join("C:\\", ""), content="C:\\")
+  inspect(
+    @win32.Path::join("\\\\server\\share", ""),
+    content="\\\\server\\share\\",
+  )
+  inspect(@win32.Path::join("C:temp", "C:sub"), content="C:temp\\C:sub")
+  inspect(@win32.Path::join("\\\\?\\C:\\temp", ""), content="\\\\?\\C:\\temp")
+  inspect(@win32.Path::join("C:\\a", ".."), content="C:\\")
+  inspect(@win32.Path::join("..", "b"), content="..\\b")
+  inspect(@win32.Path::join("C:", "C:"), content="C:\\C:")
+  inspect(@win32.Path::join("\\\\?\\", "a"), content="\\\\?\\a")
+  inspect(
+    @win32.Path::join("\\\\server\\share", "..\\..\\a"),
+    content="\\\\server\\share\\a",
+  )
+  inspect(
+    @win32.Path::join("\\\\?\\C:\\temp\\", "\\file"),
+    content="\\\\?\\C:\\temp\\file",
+  )
+  inspect(@win32.Path::join("a", "C:"), content=".\\a\\C:")
+  inspect(@win32.Path::join("", "C:"), content="C:.")
+}
+
+///|
+test "relative extreme" {
+  inspect(@win32.Path::relative(base="C:\\Foo", "C:\\foo\\bar"), content="bar")
+  inspect(@win32.Path::relative(base="C:\\a\\b", "C:\\a\\b\\c\\.."), content="")
+  inspect(@win32.Path::relative(base="C:/a/b", "C:\\a\\b"), content="")
+  inspect(@win32.Path::relative(base="C:\\a", "c:\\b\\c"), content="..\\b\\c")
+  inspect(@win32.Path::relative(base="C:\\A\\B", "c:\\a\\B\\c"), content="c")
+  inspect(
+    @win32.Path::relative(base="\\\\server\\share", "\\\\server\\share"),
+    content="",
+  )
+  inspect(@win32.Path::relative(base="C:\\a\\..\\b", "C:\\b\\c"), content="c")
+  inspect(
+    @win32.Path::relative(base="\\\\server\\share\\a", "\\\\server\\share\\b"),
+    content="..\\b",
+  )
+  inspect(@win32.Path::relative(base="C:\\", "C:\\"), content="")
+  inspect(@win32.Path::relative(base="C:\\a", "C:\\a"), content="")
+  inspect(
+    @win32.Path::relative(base="\\\\server\\share\\", "\\\\server\\share\\a"),
+    content="a",
+  )
+  inspect(@win32.Path::relative(base="C:\\a\\b\\c", "C:\\a\\b\\c"), content="")
+  inspect(@win32.Path::relative(base="C:\\ä", "C:\\Ä\\x"), content="x")
+  inspect(
+    @win32.Path::relative(base="\\\\?\\C:\\a", "\\\\?\\C:\\a\\b"),
+    content="b",
+  )
+  inspect(
+    @win32.Path::relative(base="\\\\?\\C:\\a", "C:\\a\\b"),
+    content="C:\\a\\b",
+  )
+  inspect(@win32.Path::relative(base="C:\\ABC", "C:\\AB"), content="..\\AB")
+  inspect(@win32.Path::relative(base="C:\\AB", "C:\\ABC"), content="..\\ABC")
+  inspect(@win32.Path::relative(base="C:\\a\\bX", "C:\\a\\b"), content="..\\b")
+  inspect(@win32.Path::relative(base="C:\\a\\b", "C:\\a\\bX"), content="..\\bX")
+  inspect(@win32.Path::relative(base="c:\\a\\B", "C:\\a\\b\\x"), content="x")
+  inspect(@win32.Path::relative(base="C:\\a", "c:\\a\\b"), content="b")
+  inspect(
+    @win32.Path::relative(base="\\\\server\\share", "\\\\server\\share\\a"),
+    content="a",
+  )
+  inspect(@win32.Path::relative(base="C:\\ab", "c:\\a"), content="..\\a")
 }

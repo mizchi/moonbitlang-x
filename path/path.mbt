@@ -13,37 +13,39 @@
 // limitations under the License.
 
 ///|
-/// Terminology:
-/// 
-/// path component is original from [posix 4.13 pathname resolution](https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap04.html#tag_04_13)
+/// Path utilities with the existing MoonBit API surface.
+///
+/// Behavior follows Node `node:path` for the active platform flavor. The
+/// top-level package dispatches to `@path/posix` or `@path/win32` at runtime.
 
 ///|
 let is_windows : Bool = @ffi.is_windows()
 
 ///|
 /// A newtype wrapper provide path operation methods.
-pub(all) struct Path(String) derive(Eq, Debug)
+#derive(Eq, Debug)
+pub(all) struct Path(String)
 
 ///|
-pub impl Show for Path with output(path, logger) {
+pub impl Show for Path with fn output(path, logger) {
   logger.write_object(path.0)
 }
 
 ///|
-pub impl Show for Path with to_string(path) {
+pub impl Show for Path with fn to_string(path) {
   path.0
 }
 
 ///|
 /// Returns the last path component of the given path.
 ///
-/// property: `@path.join(@path.dirname(path), @path.basename(path)) == path`
-/// 
-/// Warning: basename function not respect this POSIX standard, but consistent with Python `os.path` module.
-/// 
-/// ```moonbit skip nocheck
-/// let path : Path = "usr/local/bin"
-/// inspect(path.basename(), content="bin")
+/// Trailing separators are ignored, following Node `path.basename`.
+///
+/// ```mbt check
+/// test {
+///   let path : @path.Path = "usr/local/bin"
+///   inspect(path.basename(), content="bin")
+/// }
 /// ```
 pub fn Path::basename(path : Path) -> StringView {
   if is_windows {
@@ -54,15 +56,13 @@ pub fn Path::basename(path : Path) -> StringView {
 }
 
 ///|
-/// Returns path without its last path component and trailing slashes.
-/// 
-/// property: `@path.join(@path.dirname(path), @path.basename(path)) == path`
-/// 
-/// Warning: basename function not respect this POSIX standard, but consistent with Python `os.path` module.
-/// 
-/// ```moonbit skip nocheck
-/// let path : Path = "usr/local/bin"
-/// inspect(path.dirname(), content="usr/local")
+/// Returns the directory portion of the path, following Node `path.dirname`.
+///
+/// ```mbt check
+/// test {
+///   let path : @path.Path = "usr/local/bin"
+///   inspect(path.dirname(), content="usr/local")
+/// }
 /// ```
 pub fn Path::dirname(path : Path) -> Path {
   if is_windows {
@@ -73,11 +73,14 @@ pub fn Path::dirname(path : Path) -> Path {
 }
 
 ///|
-/// Returns the string of the basename after the last `.` delimiter.
-/// 
-/// ```moonbit skip nocheck
-/// let path : Path = "archive.tar.gz"
-/// inspect(path.extname(), content=".gz")
+/// Returns the extension of the last path component, following Node
+/// `path.extname` dotfile rules.
+///
+/// ```mbt check
+/// test {
+///   let path : @path.Path = "archive.tar.gz"
+///   inspect(path.extname(), content=".gz")
+/// }
 /// ```
 pub fn Path::extname(path : Path) -> StringView {
   if is_windows {
@@ -89,14 +92,16 @@ pub fn Path::extname(path : Path) -> StringView {
 
 ///|
 /// Returns whether the given path is absolute.
-/// 
+///
 /// edge cases: when path is empty, return false
-/// 
-/// ```moonbit skip nocheck
-/// let path1 : Path = "/usr/local/bin"
-/// let path2 : Path = "usr/local/bin"
-/// json_inspect(path1.is_absolute(), content=true)
-/// json_inspect(path2.is_absolute(), content=false)
+///
+/// ```mbt check
+/// test {
+///   let path1 : @path.Path = "/usr/local/bin"
+///   let path2 : @path.Path = "usr/local/bin"
+///   json_inspect(path1.is_absolute(), content=true)
+///   json_inspect(path2.is_absolute(), content=false)
+/// }
 /// ```
 pub fn Path::is_absolute(path : Path) -> Bool {
   if is_windows {
@@ -107,27 +112,16 @@ pub fn Path::is_absolute(path : Path) -> Bool {
 }
 
 ///|
-/// 1. string concatenation with OS platform specific path separator
-/// 2. if rhs is absolute or on a different drive in Windows, return rhs.
-/// 
-/// edge cases:
-///  1. when lhs and rhs both are empty, return empty string
-///  2. ignore empty string
-/// 
-/// ```moonbit nocheck
-/// test {
-///   assert_eq(Path::join("/usr/local", "bin"), "/usr/local/bin")
-///   assert_eq(Path::join("/usr/local", "/usr"), "/usr")
-///   assert_eq(Path::join("/usr/local", ""), "/usr/local")
-///   assert_eq(Path::join("", "local/bin"), "local/bin")
-///   assert_eq(Path::join("", ""), "")
-/// }
-/// ```
+/// Concatenates two path strings with the active separator, then normalizes.
+///
+/// Absolute right-hand paths do not override `lhs`. When both inputs are empty,
+/// the result is `"."`.
+///
 pub fn Path::join(lhs : Path, rhs : Path) -> Path {
   if is_windows {
     @win32.Path::join(lhs.0, rhs.0).0
   } else {
-    @posix.Path::join(lhs.0, rhs.0).to_string()
+    Show::to_string(@posix.Path::join(lhs.0, rhs.0))
   }
 }
 
@@ -136,39 +130,33 @@ pub fn Path::join(lhs : Path, rhs : Path) -> Path {
 /// 2. resolve `..` by removing the preceding path component if exists, otherwise keep it.
 /// 3. remove redundant slashes or backslashes
 /// 4. preserve trailing slash or backslash
-/// 
+///
 /// edge cases:
-///   1. when path is empty, return empty string
-///   2. when path is contains two leading forward slashes like `//`, return `//`. respect POSIX standard, this behavior is inconsistent with Node.js path module.
-/// 
-/// ```moonbit skip nocheck
-/// let path : Path = "/usr//local/../bin/"
-/// inspect(path.normalize(), content="/usr/bin")
-/// ```
+///   1. when path is empty, return `.`
+///   2. POSIX leading `//` is normalized to `/`, following Node behavior.
+///
+/// See `@path/posix` and `@path/win32` for separator-specific examples.
 pub fn Path::normalize(path : Path) -> Path {
   if is_windows {
-    @win32.Path::normalize(path.0).to_string()
+    Show::to_string(@win32.Path::normalize(path.0))
   } else {
-    @posix.Path::normalize(path.0).to_string()
+    Show::to_string(@posix.Path::normalize(path.0))
   }
 }
 
 ///|
-/// Return the `to` relative path when `from` is the current working directory.
-/// 
-/// property: `@path.join(from,@path.relative(from,to)) == @path.normalize(to)`
-/// 
-/// edge cases: 
-///  1. when `@path.normalize(from) == @path.normalize(to)`, return empty string
-///  2. when `from` and `to` have different prefixes, return empty string
-/// 
+/// Returns the relative path from `base` to `path`.
+///
+/// property: joining `base` with the returned relative path yields
+/// `@path.resolve(path)`.
+///
+/// edge cases:
+///  1. when `@path.resolve(base) == @path.resolve(path)`, return empty string
+///  2. on Windows, different roots return the resolved target path
+///
 /// Warning: cwd is already resolve symbolic link and normalized, but path doesn't.
-/// 
-/// ```moonbit skip nocheck
-/// let base : Path = "/usr/local/bin"
-/// let path : Path = "/usr/local/share/doc"
-/// inspect(path.relative(base~), content="../share/doc")
-/// ```
+///
+/// See `@path/posix` and `@path/win32` for separator-specific examples.
 pub fn Path::relative(path : Path, base~ : Path) -> Path {
   if is_windows {
     @win32.Path::relative(path.0, base=base.0).0
@@ -178,20 +166,17 @@ pub fn Path::relative(path : Path, base~ : Path) -> Path {
 }
 
 ///|
-/// 1. if path is already absolute, return path normalized.
-/// 2. if path is relative, join current working directory and path, and then normalize it.
+/// 1. if path is already absolute, normalize it and remove non-root trailing separators.
+/// 2. if path is relative, join current working directory and path, normalize it,
+///    and remove non-root trailing separators.
 ///
 /// Warning: cwd is already resolve symbolic link and normalized, but path doesn't.
-/// 
-/// ```moonbit skip skip nocheck
-/// let path : Path = "project/src"
-/// inspect(path.resolve(), content="/your/current_working_directory/project/src")
-/// ```
+///
 pub fn Path::resolve(path : Path) -> Path {
   if is_windows {
-    @win32.Path::resolve(path.0).to_string()
+    Show::to_string(@win32.Path::resolve(path.0))
   } else {
-    @posix.Path::resolve(path.0).to_string()
+    Show::to_string(@posix.Path::resolve(path.0))
   }
 }
 
@@ -202,3 +187,18 @@ pub let delimiter : Char = if is_windows { ';' } else { ':' }
 ///|
 /// OS platform specific path component separator.
 pub let sep : Char = if is_windows { '\\' } else { '/' }
+
+///|
+#deprecated
+pub extend Path with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend Path with Debug::{to_repr}
+
+///|
+pub extend Path with Show::{to_string}
+
+///|
+#deprecated
+pub extend Path with Show::{output}

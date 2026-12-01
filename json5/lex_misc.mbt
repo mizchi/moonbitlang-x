@@ -17,18 +17,17 @@ fn read_char(ctx : ParseContext) -> Char? {
   if ctx.offset < ctx.end_offset {
     let c = ctx.input.code_unit_at(ctx.offset).to_int()
     ctx.offset += 1
-    let c1 = c
-    if c1 >= 0xD800 && c1 <= 0xDBFF {
-      if ctx.offset < ctx.end_offset {
-        let c2 = ctx.input.code_unit_at(ctx.offset).to_int()
-        if c2 >= 0xDC00 && c2 <= 0xDFFF {
+    if ctx.offset < ctx.end_offset {
+      let c2 = ctx.input.code_unit_at(ctx.offset).to_int()
+      match @unicode.utf16_pair_to_char(c, c2) {
+        Some(ch) => {
           ctx.offset += 1
-          let c3 = (c1 << 10) + c2 - 0x35fdc00
-          return Some(Int::unsafe_to_char(c3))
+          return Some(ch)
         }
+        _ => ()
       }
     }
-    Some(Int::unsafe_to_char(c))
+    Some(Int32::unsafe_to_char(c))
   } else {
     None
   }
@@ -44,7 +43,7 @@ fn lex_skip_whitespace(ctx : ParseContext) -> Unit raise ParseError {
         continue
       }
       Some(c) => {
-        if c > '\u{7f}' && non_ascii_whitespace.contains(c) {
+        if c > '\u{7f}' && @unicode.non_ascii_whitespace.contains(c) {
           continue
         }
         ctx.offset -= 1
@@ -59,8 +58,8 @@ fn lex_skip_whitespace(ctx : ParseContext) -> Unit raise ParseError {
 fn lex_after_array_value(ctx : ParseContext) -> Token raise ParseError {
   lex_skip_whitespace(ctx)
   match read_char(ctx) {
-    Some(']') => Token::RBracket
-    Some(',') => Token::Comma
+    Some(']') => RBracket
+    Some(',') => Comma
     Some(_) => invalid_char(ctx, shift=-1)
     None => parse_error(InvalidEof)
   }
@@ -70,7 +69,7 @@ fn lex_after_array_value(ctx : ParseContext) -> Token raise ParseError {
 fn lex_after_property_name(ctx : ParseContext) -> Token raise ParseError {
   lex_skip_whitespace(ctx)
   match read_char(ctx) {
-    Some(':') => Token::Colon
+    Some(':') => Colon
     Some(_) => invalid_char(ctx, shift=-1)
     None => parse_error(InvalidEof)
   }
@@ -80,8 +79,8 @@ fn lex_after_property_name(ctx : ParseContext) -> Token raise ParseError {
 fn lex_after_object_value(ctx : ParseContext) -> Token raise ParseError {
   lex_skip_whitespace(ctx)
   match read_char(ctx) {
-    Some('}') => Token::RBrace
-    Some(',') => Token::Comma
+    Some('}') => RBrace
+    Some(',') => Comma
     Some(_) => invalid_char(ctx, shift=-1)
     None => parse_error(InvalidEof)
   }

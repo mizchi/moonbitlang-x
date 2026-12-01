@@ -14,30 +14,31 @@
 
 ///|
 /// A date without a time zone in the ISO 8601 calendar system.
+#derive(Debug)
 struct PlainDate {
-  year : Int
-  month : Int
-  day : Int
+  year : Int32
+  month : Int32
+  day : Int32
 }
 
 ///|
 /// Creates a PlainDate from the year, month and day.
 pub fn PlainDate::of(
-  year : Int,
-  month : Int,
-  day : Int,
+  year : Int32,
+  month : Int32,
+  day : Int32,
 ) -> PlainDate raise Error {
   if !validate_ymd(year, month, day) {
     fail(invalid_date_err)
   }
-  PlainDate::{ year, month, day }
+  { year, month, day, }
 }
 
 ///|
 /// Creates a PlainDate from year and ordinal day.
 pub fn PlainDate::from_year_ord(
-  year : Int,
-  ordinal : Int,
+  year : Int32,
+  ordinal : Int32,
 ) -> PlainDate raise Error {
   let valid = validate_year(year) && validate_ordinal(year, ordinal)
   if !valid {
@@ -49,7 +50,7 @@ pub fn PlainDate::from_year_ord(
     day -= calc_days_in_month(year, month)
     month += 1
   }
-  PlainDate::{ year, month, day }
+  { year, month, day, }
 }
 
 ///|
@@ -70,15 +71,19 @@ pub fn PlainDate::to_unix_day(self : PlainDate) -> Int64 {
 
 ///|
 /// Creates a PlainDate from a string, like "2008-08-08".
+#deprecated("Use `PlainDate::from_str` instead")
 pub fn PlainDate::from_string(str : String) -> PlainDate raise Error {
+  PlainDate::parse_str(str)
+}
+
+///|
+fn PlainDate::parse_str(str : StringView) -> PlainDate raise Error {
   lexmatch str with longest {
-    (
-      ("-?[0-9]{4}" as year_str)
-      "-"
-      ("[0-9]{2}" as month_str)
-      "-"
-      ("[0-9]{2}" as day_str)
-    ) => {
+    (re"^-?[0-9]{4}" as year_str) +
+    re"-" +
+    (re"[0-9]{2}" as month_str) +
+    re"-" +
+    (re"[0-9]{2}$" as day_str) => {
       let year = @string.parse_int(year_str)
       let month = @string.parse_int(month_str)
       let day = @string.parse_int(day_str)
@@ -89,9 +94,14 @@ pub fn PlainDate::from_string(str : String) -> PlainDate raise Error {
 }
 
 ///|
+pub impl @string.FromStr for PlainDate with fn from_str(str) {
+  PlainDate::parse_str(str)
+}
+
+///|
 /// Returns a string representing the date.
 pub fn PlainDate::to_string(self : PlainDate) -> String {
-  let buf = StringBuilder::new(size_hint=11)
+  let buf = StringBuilder(capacity=11)
   if self.year < 0 {
     buf.write_char('-')
   }
@@ -104,17 +114,20 @@ pub fn PlainDate::to_string(self : PlainDate) -> String {
 }
 
 ///|
-pub impl Show for PlainDate with output(self : PlainDate, logger : &Logger) {
+pub impl Show for PlainDate with fn output(self : PlainDate, logger : &Logger) {
   logger.write_string(self.to_string())
 }
 
 ///|
-pub impl Eq for PlainDate with equal(self : PlainDate, other : PlainDate) -> Bool {
-  self.compare(other) == 0
+pub impl Eq for PlainDate with fn equal(self : PlainDate, other : PlainDate) -> Bool {
+  Compare::compare(self, other) == 0
 }
 
 ///|
-pub impl Compare for PlainDate with compare(self : PlainDate, other : PlainDate) -> Int {
+pub impl Compare for PlainDate with fn compare(
+  self : PlainDate,
+  other : PlainDate,
+) -> Int32 {
   if self.year > other.year {
     1
   } else if self.year < other.year {
@@ -133,18 +146,37 @@ pub impl Compare for PlainDate with compare(self : PlainDate, other : PlainDate)
 }
 
 ///|
-/// Returns the era of this date.
-pub fn PlainDate::era(self : PlainDate) -> String {
-  if self.year >= 1 {
-    "CE"
-  } else {
-    "BCE"
+/// Converts a PlainDate to its JSON representation as a string.
+pub impl ToJson for PlainDate with fn to_json(self : PlainDate) -> Json {
+  Json::string(self.to_string())
+}
+
+///|
+/// Creates a PlainDate from its JSON representation.
+pub impl FromJson for PlainDate with fn from_json(json, path) {
+  guard json is String(s) else {
+    raise JsonDecodeError(
+      (path, "PlainDate::from_json: expected string representation"),
+    )
+  }
+  PlainDate::parse_str(s) catch {
+    _ =>
+      raise JsonDecodeError(
+        (path, "PlainDate::from_json: invalid plaindate string - \{s}"),
+      )
   }
 }
 
 ///|
+/// Returns the era of this date.
+pub fn PlainDate::era(self : PlainDate) -> String {
+  guard self.year >= 1 else { "BCE" }
+  "CE"
+}
+
+///|
 /// Returns the year of the era of this date.
-pub fn PlainDate::era_year(self : PlainDate) -> Int {
+pub fn PlainDate::era_year(self : PlainDate) -> Int32 {
   if self.year <= 0 {
     self.year.abs() + 1
   } else {
@@ -154,19 +186,19 @@ pub fn PlainDate::era_year(self : PlainDate) -> Int {
 
 ///|
 /// Returns the number of years relative to a calendar-specific epoch.
-pub fn PlainDate::year(self : PlainDate) -> Int {
+pub fn PlainDate::year(self : PlainDate) -> Int32 {
   self.year
 }
 
 ///|
 /// Returns the ordinal number of month in the current year.
-pub fn PlainDate::month(self : PlainDate) -> Int {
+pub fn PlainDate::month(self : PlainDate) -> Int32 {
   self.month
 }
 
 ///|
 /// Returns the day of the month.
-pub fn PlainDate::day(self : PlainDate) -> Int {
+pub fn PlainDate::day(self : PlainDate) -> Int32 {
   self.day
 }
 
@@ -191,7 +223,7 @@ pub fn PlainDate::weekday(self : PlainDate) -> Weekday {
 
 ///|
 /// Returns the ordinal day of the year.
-pub fn PlainDate::ordinal(self : PlainDate) -> Int {
+pub fn PlainDate::ordinal(self : PlainDate) -> Int32 {
   let days = date_to_fixed_days(self.year, self.month, self.day)
   let (_, ordinal) = fixed_days_to_year_ord(days)
   ordinal
@@ -199,26 +231,26 @@ pub fn PlainDate::ordinal(self : PlainDate) -> Int {
 
 ///|
 /// Returns the number of days in the week.
-pub fn PlainDate::days_in_week(_self : PlainDate) -> Int {
+pub fn PlainDate::days_in_week(_self : PlainDate) -> Int32 {
   7
 }
 
 ///|
 /// Returns the number of days in the month.
-pub fn PlainDate::days_in_month(self : PlainDate) -> Int {
+pub fn PlainDate::days_in_month(self : PlainDate) -> Int32 {
   let { year, month, .. } = self
   calc_days_in_month(year, month)
 }
 
 ///|
 /// Returns the number of days in the year.
-pub fn PlainDate::days_in_year(self : PlainDate) -> Int {
+pub fn PlainDate::days_in_year(self : PlainDate) -> Int32 {
   calc_days_in_year(self.year)
 }
 
 ///|
 /// Returns the number of months in the year.
-pub fn PlainDate::months_in_year(_self : PlainDate) -> Int {
+pub fn PlainDate::months_in_year(_self : PlainDate) -> Int32 {
   12
 }
 
@@ -232,14 +264,13 @@ pub fn PlainDate::in_leap_year(self : PlainDate) -> Bool {
 /// Returns a new date with the specified year.
 pub fn PlainDate::with_year(
   self : PlainDate,
-  year : Int,
+  year : Int32,
 ) -> PlainDate raise Error {
   if self.year == year {
     return self
   }
   if validate_year(year) {
-    let new_date = create_from_valid(year, self.month, self.day)
-    new_date
+    create_from_valid(year, self.month, self.day)
   } else {
     fail(invalid_date_err)
   }
@@ -249,14 +280,13 @@ pub fn PlainDate::with_year(
 /// Returns a new date with the specified month.
 pub fn PlainDate::with_month(
   self : PlainDate,
-  month : Int,
+  month : Int32,
 ) -> PlainDate raise Error {
   if self.month == month {
     return self
   }
   if validate_month(month) {
-    let new_date = create_from_valid(self.year, month, self.day)
-    new_date
+    create_from_valid(self.year, month, self.day)
   } else {
     fail(invalid_date_err)
   }
@@ -266,14 +296,13 @@ pub fn PlainDate::with_month(
 /// Returns a new date with the specified day of month.
 pub fn PlainDate::with_day(
   self : PlainDate,
-  day : Int,
+  day : Int32,
 ) -> PlainDate raise Error {
   if self.day == day {
     return self
   }
   if validate_day(self.year, self.month, day) {
-    let new_date = create_from_valid(self.year, self.month, day)
-    new_date
+    create_from_valid(self.year, self.month, day)
   } else {
     fail(invalid_date_err)
   }
@@ -283,7 +312,7 @@ pub fn PlainDate::with_day(
 /// Returns a new date with the specified ordinal day of year.
 pub fn PlainDate::with_ordinal(
   self : PlainDate,
-  ordinal : Int,
+  ordinal : Int32,
 ) -> PlainDate raise Error {
   if self.ordinal() == ordinal {
     return self
@@ -302,8 +331,7 @@ pub fn PlainDate::add_years(
   }
   let new_year = checked_add_int64(self.year.to_int64(), years).to_int()
   if validate_year(new_year) {
-    let new_date = create_from_valid(new_year, self.month, self.day)
-    new_date
+    create_from_valid(new_year, self.month, self.day)
   } else {
     fail(invalid_date_err)
   }
@@ -367,9 +395,7 @@ pub fn PlainDate::add_period(
   self : PlainDate,
   period : Period,
 ) -> PlainDate raise Error {
-  let mut d = self
-  d = d.add_months(period.to_total_months()).add_days(period.days().to_int64())
-  d
+  self.add_months(period.to_total_months()).add_days(period.days().to_int64())
 }
 
 ///|
@@ -432,22 +458,18 @@ let days_zero_year_to_unix_epoch : Int64 = 5L * days_per_400_years -
   (30L * 365L + 7L)
 
 ///|
-fn create_from_valid(year : Int, month : Int, day : Int) -> PlainDate {
-  let mut d = day
+fn create_from_valid(year : Int32, month : Int32, day : Int32) -> PlainDate {
   let max_day = calc_days_in_month(year, month)
-  if d > max_day {
-    d = max_day
-  }
-  PlainDate::{ year, month, day: d }
+  { year, month, day: day.min(max_day), }
 }
 
 ///|
-fn check_leap_year(year : Int) -> Bool {
+fn check_leap_year(year : Int32) -> Bool {
   (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
 ///|
-fn calc_days_in_month(year : Int, month : Int) -> Int {
+fn calc_days_in_month(year : Int32, month : Int32) -> Int32 {
   let leap = check_leap_year(year)
   match month {
     2 => if leap { 29 } else { 28 }
@@ -457,7 +479,7 @@ fn calc_days_in_month(year : Int, month : Int) -> Int {
 }
 
 ///|
-fn calc_days_in_year(year : Int) -> Int {
+fn calc_days_in_year(year : Int32) -> Int32 {
   if check_leap_year(year) {
     366
   } else {
@@ -466,7 +488,7 @@ fn calc_days_in_year(year : Int) -> Int {
 }
 
 ///|
-fn date_to_fixed_days(year : Int, month : Int, day : Int) -> Int64 {
+fn date_to_fixed_days(year : Int32, month : Int32, day : Int32) -> Int64 {
   let mut days = 0L
   // year days
   let y = year.to_int64()
@@ -488,7 +510,7 @@ fn date_to_fixed_days(year : Int, month : Int, day : Int) -> Int64 {
 }
 
 ///|
-fn fixed_days_to_year_ord(days : Int64) -> (Int, Int) {
+fn fixed_days_to_year_ord(days : Int64) -> (Int32, Int32) {
   let mut d0 = days
   // adjust to positive days for calculation
   let mut year_offset = 0
@@ -506,7 +528,7 @@ fn fixed_days_to_year_ord(days : Int64) -> (Int, Int) {
 }
 
 ///|
-let year_deltas : ReadOnlyArray[Int] = [
+let year_deltas : ReadOnlyArray[Int32] = [
   0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7,
   7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12, 13,
   13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 16, 16, 16, 16, 17, 17, 17, 17, 18,
@@ -531,7 +553,7 @@ let year_deltas : ReadOnlyArray[Int] = [
 ]
 
 ///|
-fn cycle_to_year_ord(cycle : Int) -> (Int, Int) {
+fn cycle_to_year_ord(cycle : Int32) -> (Int32, Int32) {
   let mut year = cycle / 365
   let mut ordinal0 = cycle % 365
   let delta = year_deltas[year]
@@ -545,28 +567,56 @@ fn cycle_to_year_ord(cycle : Int) -> (Int, Int) {
 }
 
 ///|
-fn validate_ymd(year : Int, month : Int, day : Int) -> Bool {
+fn validate_ymd(year : Int32, month : Int32, day : Int32) -> Bool {
   validate_year(year) && validate_month(month) && validate_day(year, month, day)
 }
 
 ///|
-fn validate_year(year : Int) -> Bool {
+fn validate_year(year : Int32) -> Bool {
   year >= min_year && year <= max_year
 }
 
 ///|
-fn validate_month(month : Int) -> Bool {
+fn validate_month(month : Int32) -> Bool {
   month >= min_month && month <= max_month
 }
 
 ///|
-fn validate_day(year : Int, month : Int, day : Int) -> Bool {
+fn validate_day(year : Int32, month : Int32, day : Int32) -> Bool {
   day >= min_day && day <= max_day && day <= calc_days_in_month(year, month)
 }
 
 ///|
-fn validate_ordinal(year : Int, ordinal : Int) -> Bool {
+fn validate_ordinal(year : Int32, ordinal : Int32) -> Bool {
   ordinal >= min_ordinal &&
   ordinal <= max_ordinal &&
   ordinal <= calc_days_in_year(year)
 }
+
+///|
+#deprecated
+pub extend PlainDate with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend PlainDate with @string.FromStr::{from_str}
+
+///|
+#deprecated
+pub extend PlainDate with Show::{output}
+
+///|
+#deprecated
+pub extend PlainDate with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend PlainDate with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+
+///|
+#deprecated
+pub extend PlainDate with ToJson::{to_json}
+
+///|
+#deprecated
+pub extend PlainDate with FromJson::{from_json}

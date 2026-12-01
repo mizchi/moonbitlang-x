@@ -14,32 +14,117 @@
 
 ///|
 /// Time zone.
+/// Equality is deprecated: comparing representations does not establish
+/// equivalent timezone rules across different data sources.
+#derive(Debug)
 struct Zone {
   id : String
+  rules : ZoneRules
+}
+
+///|
+#deprecated("Zone equality cannot establish equivalent timezone rules. Compare labels or offsets at a specific instant instead, according to your intent.", skip_current_package=true)
+pub impl Eq for Zone
+
+///|
+// Preserve the former derived equality for compatibility during migration.
+pub impl Eq for Zone with fn equal(self, other) {
+  self.id == other.id && self.rules == other.rules
+}
+
+///|
+#derive(Eq, Debug)
+#cfg(target="js")
+priv enum ZoneRules {
+  Stored(ZoneData)
+  JavaScript(HostZone)
+}
+
+///|
+#derive(Eq, Debug)
+#cfg(not(target="js"))
+priv enum ZoneRules {
+  Stored(ZoneData)
+}
+
+///|
+// The offset types and indexed transitions follow the representation in Go's
+// time.Location: https://github.com/golang/go/blob/go1.25.0/src/time/zoneinfo.go#L23-L35
+#derive(Eq, Debug)
+priv struct ZoneData {
   offsets : Array[ZoneOffset]
-  transitions : Array[(Int64, Int)] // (timestamp, offset_index)
-} derive(Eq)
+  transitions : Array[(Int64, Int32)] // (timestamp, offset_index)
+  // Cutoffs mark the extent of recorded history; the end of a Windows annual
+  // record's validity need not coincide with its last clock change.
+  // Past excludes its cutoff; future includes it. Their scopes never overlap.
+  past : (Int64, Recurring)?
+  future : (Int64, Recurring)?
+}
 
 ///|
 /// UTC time zone.
-pub let utc_zone : Zone = { id: "UTC", offsets: [utc_offset], transitions: [] }
+pub let utc_zone : Zone = {
+  id: "UTC",
+  rules: Stored({
+    offsets: [utc_offset],
+    transitions: [],
+    past: None,
+    future: None,
+  }),
+}
 
 ///|
 /// Creates a time zone with fixed offset from time zone id and offset seconds.
 pub fn fixed_zone(
   id : String,
-  offset_seconds : Int,
-  abbrev? : String = "",
-  dst? : Bool = false,
+  offset_seconds : Int32,
+  abbrev~ : String = "",
+  dst~ : Bool = false,
 ) -> Zone raise Error {
   let offset = ZoneOffset::from_seconds(offset_seconds, abbrev~, dst~)
-  Zone::{ id, offsets: [offset], transitions: [] }
+  {
+    id,
+    rules: Stored({
+      offsets: [offset],
+      transitions: [],
+      past: None,
+      future: None,
+    }),
+  }
 }
 
 ///|
-/// Checks if this zone only has one offset.
+/// Checks if this zone is known to have a single offset without seasonal rules.
+/// JavaScript host zones conservatively return false; their rules are queried
+/// on demand instead of classified as fixed.
+#deprecated("Host-backed zones cannot always determine whether their offset is fixed. Resolve the offset at the required instant instead.", skip_current_package=true)
+#cfg(target="js")
 pub fn Zone::is_fixed(self : Zone) -> Bool {
-  self.offsets.length() == 1
+  guard self.rules is Stored(data) else { return false }
+  data.offsets.length() == 1 &&
+  [data.past, data.future].all(tail => {
+    match tail {
+      None => true
+      Some((_, Fixed(offset))) => data.offsets[0] == offset
+      _ => false
+    }
+  })
+}
+
+///|
+/// Checks if this zone is known to have a single offset without seasonal rules.
+#deprecated("Host-backed zones cannot always determine whether their offset is fixed. Resolve the offset at the required instant instead.", skip_current_package=true)
+#cfg(not(target="js"))
+pub fn Zone::is_fixed(self : Zone) -> Bool {
+  let Stored(data) = self.rules
+  data.offsets.length() == 1 &&
+  [data.past, data.future].all(tail => {
+    match tail {
+      None => true
+      Some((_, Fixed(offset))) => data.offsets[0] == offset
+      _ => false
+    }
+  })
 }
 
 ///|
@@ -49,106 +134,270 @@ pub fn Zone::to_string(self : Zone) -> String {
 }
 
 ///|
-pub impl Show for Zone with output(self : Zone, logger : &Logger) -> Unit {
+pub impl Show for Zone with fn output(self : Zone, logger : &Logger) -> Unit {
   logger.write_string(self.to_string())
 }
 
 ///|
+#cfg(target="js")
 fn Zone::lookup_offset(self : Zone, secs : Int64) -> ZoneOffset {
-  if self.offsets.length() == 0 {
-    return utc_offset
+  match self.rules {
+    Stored(data) => data.lookup_offset(secs)
+    JavaScript(host) => host.lookup_offset(secs)
   }
-  if self.is_fixed() {
-    return self.offsets[0]
-  }
-  let mut last_offset = 0
-  for i in 0..<self.transitions.length() {
-    let (timestamp, offset_index) = self.transitions[i]
-    if timestamp <= secs {
-      last_offset = offset_index
-    } else {
-      break
-    }
-  }
-  return self.offsets[last_offset]
 }
 
 ///|
-const TZIF_MAGIC_HEADER : Int = 0x545A6966
+#cfg(not(target="js"))
+fn Zone::lookup_offset(self : Zone, secs : Int64) -> ZoneOffset {
+  let Stored(data) = self.rules
+  data.lookup_offset(secs)
+}
 
 ///|
-const TZIF2_VERSION = 50
+fn ZoneData::lookup_offset(self : ZoneData, secs : Int64) -> ZoneOffset {
+  if self.past is Some((until, past)) && secs < until {
+    return past.lookup_offset(secs)
+  }
+  if self.future is Some((from, future)) && secs >= from {
+    return future.lookup_offset(secs)
+  }
+  if self.offsets.length() == 0 {
+    return utc_offset
+  }
+  // Find the first transition strictly after secs. Leap projection can make
+  // timestamps coincide, so the last record at or before secs must win.
+  // Local resolution calls this for each candidate offset; keep it logarithmic
+  // even for caller-supplied TZif files with large type and transition tables.
+  let end = for low = 0, high = self.transitions.length(); low < high; {
+    let mid = low + (high - low) / 2
+    if self.transitions[mid].0 <= secs {
+      continue mid + 1, high
+    } else {
+      continue low, mid
+    }
+  } nobreak {
+    low
+  }
+  let offset_index = if end == 0 { 0 } else { self.transitions[end - 1].1 }
+  self.offsets[offset_index]
+}
 
 ///|
-const TZIF2_HEADER_SIZE : Int = 44
+// Candidate metadata is refreshed by lookup_offset when resolving a local
+// time. Deduplicate seconds without merging the stored historical types.
+fn ZoneData::offset_candidates(self : ZoneData) -> Array[ZoneOffset] {
+  let offsets = self.offsets.copy()
+  for tail in [self.past, self.future] {
+    if tail is Some((_, rule)) {
+      for offset in rule.offsets() {
+        offsets.push(offset)
+      }
+    }
+  }
+  let seen : Map[Int32, Bool] = Map([])
+  offsets.filter(offset => {
+    if seen.contains(offset.seconds()) {
+      false
+    } else {
+      seen[offset.seconds()] = true
+      true
+    }
+  })
+}
 
 ///|
-/// Creates a time zone from TZif2 data.
+// Include scope joins as well as recorded and recurring changes. A join can
+// itself skip or repeat local readings, even if neither rule changes then.
+fn ZoneData::transitions_near(
+  self : ZoneData,
+  year : Int32,
+  lower : Int64,
+  upper : Int64,
+) -> Array[Int64] {
+  let changes = []
+  for (time, _) in self.transitions {
+    if time >= lower && time <= upper {
+      changes.push(time)
+    }
+  }
+  if self.past is Some((until, rule)) {
+    if until >= lower && until <= upper {
+      changes.push(until)
+    }
+    for time in rule.transitions_near(year) {
+      if time >= lower && time <= upper && time < until {
+        changes.push(time)
+      }
+    }
+  }
+  if self.future is Some((from, rule)) {
+    if from >= lower && from <= upper {
+      changes.push(from)
+    }
+    for time in rule.transitions_near(year) {
+      if time >= lower && time <= upper && time >= from {
+        changes.push(time)
+      }
+    }
+  }
+  changes.sort()
+  changes
+}
+
+///|
+/// Creates a time zone from a complete TZif v1–v4 file.
+///
+/// Versions 2–4 use the authoritative 64-bit transitions. Leap-bearing
+/// timestamps are converted to Unix seconds; a transition during an inserted
+/// leap second takes effect at the next ordinary second.
+///
+/// A transition preceding a truncated leap history raises an error because
+/// its correction is unknown. After leap-table expiration, the last known
+/// correction continues to apply, assuming no further leap corrections.
+///
+/// The footer governs timestamps on or after the last explicit transition,
+/// or all timestamps when there are no transitions. Seasonal footer rules are
+/// evaluated without consulting the host's timezone settings. A daylight
+/// designation without transition rules raises an error, since its behavior
+/// would require implementation-defined defaults.
+/// A footer disagreeing with the final transition's offset, DST flag, or
+/// designation also raises an error.
+/// Before the first transition, type 0 is used. Without a footer, the last
+/// explicit offset continues indefinitely (or type 0 when there are none).
+/// Offsets must fit `ZoneOffset`'s range of -18 to +18 hours.
+/// Designations containing characters other than ASCII letters, digits, `+`,
+/// and `-` are replaced with the signed numeric offset, following RFC 9636.
+pub fn Zone::from_tzif(id : String, data : BytesView) -> Zone raise Error {
+  Zone::from_tzif_data(id, @tzif.parse(data))
+}
+
+///|
+/// Compatibility entry point for callers with a `FixedArray[Byte]`.
+/// Accepts the same TZif versions as `Zone::from_tzif`.
+#deprecated("Use `Zone::from_tzif` with a `BytesView` instead")
 pub fn Zone::from_tzif2(
   id : String,
   data : FixedArray[Byte],
 ) -> Zone raise Error {
-  let magic = to_int_be(data, 0)
-  if magic != TZIF_MAGIC_HEADER {
-    raise Failure::Failure(
-      "invalid TZif magic: \{magic}, want \{TZIF_MAGIC_HEADER}",
-    )
-  }
-  let version = data[4].to_int()
-  if version != TZIF2_VERSION {
-    raise Failure::Failure(
-      "unsupported TZif2 version: \{version}, want \{TZIF2_VERSION}",
-    )
-  }
+  Zone::from_tzif(id, Bytes::from_array(data[:]))
+}
 
-  //
-  let timecnt = to_int_be(data, 32)
-  let typecnt = to_int_be(data, 36)
-  let transition_indices_offset = TZIF2_HEADER_SIZE + timecnt * 4
-  let ttinfo_offset = transition_indices_offset + timecnt
-  let abbrev_offset = ttinfo_offset + typecnt * 6
-  let transitions = Array::makei(timecnt, fn(i) {
-    let offset = TZIF2_HEADER_SIZE + i * 4
-    let transition_time = to_int_be(data, offset).to_int64()
-    (transition_time, data[transition_indices_offset + i].to_int())
+///|
+// Convert decoded records independently of the binary representation. The
+// public loader supplies validated parser output; tests can supply records.
+fn Zone::from_tzif_data(id : String, parsed : @tzif.Data) -> Zone raise Error {
+  let offsets = parsed.local_time_types.map(time_type => {
+    let offset = ZoneOffset::from_seconds(time_type.offset)
+    // RFC 9636 section 4 recommends a numeric offset for unsupported bytes.
+    // Validated ASCII bytes map directly to Unicode code points.
+    let abbrev = if time_type.designation
+      .iter()
+      .all(byte => {
+        byte is (b'A'..<=b'Z' | b'a'..<=b'z' | b'0'..<=b'9' | b'+' | b'-')
+      }) {
+      let name = StringBuilder()
+      for byte in time_type.designation {
+        name.write_char(byte.to_int().unsafe_to_char())
+      }
+      name.to_string()
+    } else if time_type.offset == 0 {
+      "+00"
+    } else {
+      offset.id().replace_all(old=":", new="")
+    }
+    // The public constructor canonicalizes zero to UTC; TZif metadata must
+    // survive even when the offset is zero (e.g. GMT or Irish winter time).
+    { ..offset, abbrev, dst: time_type.is_dst, }
   })
-  let offsets = Array::new(capacity=typecnt)
-  for i in 0..<typecnt {
-    let offset = ttinfo_offset + i * 6
-    let dst = data[offset + 4] != 0
-    let abbrev_index = abbrev_offset + data[offset + 5].to_int()
-    let abbrev = ascii_to_string(data, abbrev_index)
-    offsets.push(
-      ZoneOffset::from_seconds(to_int_be(data, offset), abbrev~, dst~),
-    )
+  let transitions = Array(capacity=parsed.transitions.length())
+  let mut leap_index = 0
+  let truncated_start = match parsed.leap_records {
+    [first, ..] if first.correction != 1 && first.correction != -1 =>
+      Some(first)
+    _ => None
   }
-  { id, offsets, transitions }
-}
-
-///|
-/// Helper function to convert bytes to 32-bit Int (big-endian)
-fn to_int_be(b : FixedArray[Byte], start : Int) -> Int {
-  (b[start].to_int() << 24) |
-  (b[start + 1].to_int() << 16) |
-  (b[start + 2].to_int() << 8) |
-  b[start + 3].to_int()
-}
-
-///|
-/// Helper function to convert a null-terminated ASCII string to a MoonBit String.
-fn ascii_to_string(b : FixedArray[Byte], start : Int) -> String {
-  let result = StringBuilder::new()
-  let mut start = start
-  while b[start] != 0 {
-    result.write_char(Int::unsafe_to_char(b[start].to_int()))
-    start += 1
+  let mut correction = match truncated_start {
+    Some(first) =>
+      // Only the first retained leap's sign is known before processing it.
+      // This prior value projects a transition during that inserted second;
+      // it must never be used for transitions before the retained history.
+      first.correction.to_int64() -
+      (if first.correction > 0 { 1L } else { -1L })
+    None => 0L
   }
-  result.to_string()
+  for transition in parsed.transitions {
+    if truncated_start is Some(first) && transition.time < first.time {
+      raise Failure::Failure(
+        "TZif transition precedes known leap-second history",
+      )
+    }
+    // Both tables are sorted. An expiration marker repeats the correction,
+    // so this scan carries it forward as permitted by RFC 9636 section 4.
+    while leap_index < parsed.leap_records.length() {
+      let leap = parsed.leap_records[leap_index]
+      if leap.time > transition.time {
+        break
+      }
+      if leap.time == transition.time && leap.correction.to_int64() > correction {
+        // An inserted second has no Unix-second representation. Use the old
+        // correction here to place its transition at the following second,
+        // rather than changing the offset one ordinary second too early.
+        break
+      }
+      correction = leap.correction.to_int64()
+      leap_index += 1
+    }
+    let time = checked_add_int64(transition.time, -correction)
+    // Projection can coincide with the following transition. Keep file order
+    // so lookup_offset selects the last change at that Unix second.
+    transitions.push((time, transition.type_index))
+  }
+  let future = parsed.future_rule.map(Recurring::from_posix)
+  if future is Some(future) && transitions.last() is Some((time, type_index)) {
+    // RFC 9636 section 3.3 requires agreement at the last transition. Compare
+    // at its projected Unix time, with the original designation: replacing
+    // unsupported bytes with a numeric name must not conceal malformed input.
+    let expected = parsed.local_time_types[type_index]
+    let name = StringBuilder()
+    for byte in expected.designation {
+      name.write_char(byte.to_int().unsafe_to_char())
+    }
+    let actual = future.lookup_offset(time)
+    // ZoneOffset equality compares only seconds, so check all three fields.
+    guard actual.seconds() == expected.offset &&
+      actual.is_dst() == expected.is_dst &&
+      actual.abbreviation() == name.to_string() else {
+      raise Failure::Failure("TZif footer disagrees with the final transition")
+    }
+  }
+  // With no history, a fixed footer describes the entire zone. Preserve the
+  // ordinary fixed-zone representation, including equality with utc_zone.
+  if transitions.is_empty() && future is Some(Fixed(offset)) {
+    return {
+      id,
+      rules: Stored({
+        offsets: [offset],
+        transitions,
+        past: None,
+        future: None,
+      }),
+    }
+  }
+  let future = future.map(rule => {
+    // A rule-only file covers the entire Unix-second domain.
+    let from = match transitions.last() {
+      Some((time, _)) => time
+      None => @int64.MIN_VALUE
+    }
+    (from, rule)
+  })
+  { id, rules: Stored({ offsets, transitions, past: None, future, }), }
 }
 
 ///|
-test "Zone::from_tzif2" {
-  let data : FixedArray[Byte] = [
+test "Zone::from_tzif loads Los Angeles" {
+  let data : Bytes = [
     // magic number
     84, 90, 105, 102,
     // version
@@ -336,7 +585,7 @@ test "Zone::from_tzif2" {
     49, 49, 46, 49, 46, 48, 10,
   ]
   let name = "America/Los_Angeles"
-  let zone = Zone::from_tzif2(name, data)
+  let zone = Zone::from_tzif(name, data)
   inspect(zone, content="America/Los_Angeles")
   let current_time_seconds = 1706659200L // Tuesday, January 30, 2024 4:00:00pm PST
   let got = unix(current_time_seconds, zone~)
@@ -348,6 +597,9 @@ test "Zone::from_tzif2" {
   inspect(got, content="2025-07-31T17:00:00-07:00[PDT]")
   inspect(got.offset(), content="-07:00")
   inspect(got.offset().is_dst(), content="true")
+  // Explicit transitions end in 2037; the footer still specifies summer DST.
+  let future = unix(2224713600L, zone~) // 2040-07-01T00:00:00Z.
+  inspect(future, content="2040-06-30T17:00:00-07:00[PDT]")
   // Behavior of a fixed-offset zone:
   let zone = fixed_zone(name, -25200, abbrev="PDT", dst=true)
   let got = unix(current_time_seconds, zone~)
@@ -355,3 +607,15 @@ test "Zone::from_tzif2" {
   inspect(got.offset(), content="-07:00")
   inspect(got.offset().is_dst(), content="true")
 }
+
+///|
+#deprecated("Zone equality cannot establish equivalent timezone rules. Compare labels or offsets at a specific instant instead, according to your intent.")
+pub extend Zone with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend Zone with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend Zone with Show::{output}

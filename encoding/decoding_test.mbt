@@ -28,7 +28,7 @@ test "streaming decoding UTF8 rabbit" {
 test "decode_to/UTF8/stream" {
   let inputs = [b"abc", b"\xf0", b"\x9f\x90\xb0"] // UTF8(🐰) == <F09F 90B0>
   let decoder = @encoding.decoder(UTF8)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(inputs[0], acc, stream=true)
   inspect(acc, content="abc")
   decoder.decode_to(inputs[1], acc, stream=true)
@@ -60,7 +60,7 @@ test "decode_to/UTF16LE/stream" {
     b"\x3D", b"\xD8\x30\xDC", b"\x3D\xD8", b"\x30\xDC", b"\x3D\xD8\x30", b"\xDC",
   ]
   let decoder = @encoding.decoder(UTF16LE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(inputs[0], acc, stream=true)
   inspect(acc, content="")
   decoder.decode_to(inputs[1], acc, stream=true)
@@ -132,8 +132,8 @@ test "streaming decoding UTF8 Emoji" {
   let art_bytes = @encoding.encode(UTF8, art)
   let from_array = Bytes::from_array
   let decoder = @encoding.decoder(UTF8)
-  let buf = @buffer.new(size_hint=art_bytes.length())
-  buf.write_bytes(art_bytes)
+  let buf = Buffer(capacity=art_bytes.length())
+  buf.write_bytesview(art_bytes)
   let chunks = buf.contents().to_array().chunks(13)
   assert_eq(chunks.length(), 4)
 
@@ -176,8 +176,8 @@ test "streaming decoding UTF16BE Tao71" {
   let tao71_bytes = @encoding.encode(UTF16BE, tao71)
   let from_array = Bytes::from_array
   let decoder = @encoding.decoder(UTF16BE)
-  let buf = @buffer.new(size_hint=tao71_bytes.length())
-  buf.write_bytes(tao71_bytes)
+  let buf = Buffer(capacity=tao71_bytes.length())
+  buf.write_bytesview(tao71_bytes)
   let chunks = buf.contents().to_array().chunks(17)
   assert_eq(chunks.length(), 4)
 
@@ -231,8 +231,8 @@ test "streaming decoding UTF16BE Tao71" {
 ///|
 test "decoding String (UTF16LE encoded) to String (buffer.write_bytes)" {
   let src = "你好👀"
-  let buf = @buffer.new(size_hint=@encoding.encode(UTF16, src).length())
-  buf.write_bytes(@encoding.encode(UTF16, src))
+  let buf = Buffer(capacity=@encoding.encode(UTF16, src).length())
+  buf.write_bytesview(@encoding.encode(UTF16, src))
   assert_eq(buf.to_bytes(), b"\x60\x4f\x7d\x59\x3d\xd8\x40\xdc")
   let decoder = @encoding.decoder(UTF16LE)
   let chars = decoder.decode(buf.to_bytes())
@@ -242,20 +242,20 @@ test "decoding String (UTF16LE encoded) to String (buffer.write_bytes)" {
 ///|
 test "decode_to/UTF16LE" {
   let src = "你好👀"
-  let buf = @buffer.new(size_hint=@encoding.encode(UTF16, src).length())
-  buf.write_bytes(@encoding.encode(UTF16, src))
+  let buf = Buffer(capacity=@encoding.encode(UTF16, src).length())
+  buf.write_bytesview(@encoding.encode(UTF16, src))
   let decoder = @encoding.decoder(UTF16LE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(buf.to_bytes(), acc)
   inspect(acc.to_string(), content="你好👀")
 }
 
 ///|
-test "decoding String (UTF16LE encoded) to String (buffer.write_char)" {
+test "decoding String (UTF16LE encoded) to String (buffer.write_char_utf16le)" {
   let src = "👋再见"
-  let buf = @buffer.new(size_hint=10)
+  let buf = Buffer(capacity=10)
   for s in src {
-    buf.write_char(s)
+    buf.write_char_utf16le(s)
   }
   assert_eq(buf.to_bytes(), b"\x3d\xd8\x4b\xdc\x8d\x51\xc1\x89")
   let decoder = @encoding.decoder(UTF16LE)
@@ -265,10 +265,10 @@ test "decoding String (UTF16LE encoded) to String (buffer.write_char)" {
 
 ///|
 test "decoding UTF16LE encoded data to String" {
-  let buf = @buffer.new(size_hint=10)
-  buf.write_bytes(b"\x60\x4f") // 你
-  buf.write_bytes(b"\x7d\x59") // 好
-  buf.write_bytes(b"\x3d\xd8\x40\xdc") // 👀
+  let buf = Buffer(capacity=10)
+  buf.write_bytesview(b"\x60\x4f") // 你
+  buf.write_bytesview(b"\x7d\x59") // 好
+  buf.write_bytesview(b"\x3d\xd8\x40\xdc") // 👀
   assert_eq(buf.to_bytes(), b"\x60\x4f\x7d\x59\x3d\xd8\x40\xdc")
   let decoder = @encoding.decoder(UTF16LE)
   let chars = decoder.decode(buf.to_bytes())
@@ -277,14 +277,14 @@ test "decoding UTF16LE encoded data to String" {
 
 ///|
 test "decoding UTF16 (alias for UTF16LE) encoded data to String" {
-  let buf = @buffer.new(size_hint=20)
-  buf.write_bytes(b"\x65\x18")
-  buf.write_bytes(b"\x20\x18")
-  buf.write_bytes(b"\x73\x18")
-  buf.write_bytes(b"\x64\x18")
-  buf.write_bytes(b"\x73\x18")
-  buf.write_bytes(b"\x36\x18")
-  buf.write_bytes(b"\x20\x18")
+  let buf = Buffer(capacity=20)
+  buf.write_bytesview(b"\x65\x18")
+  buf.write_bytesview(b"\x20\x18")
+  buf.write_bytesview(b"\x73\x18")
+  buf.write_bytesview(b"\x64\x18")
+  buf.write_bytesview(b"\x73\x18")
+  buf.write_bytesview(b"\x36\x18")
+  buf.write_bytesview(b"\x20\x18")
   assert_eq(
     buf.to_bytes(),
     b"\x65\x18\x20\x18\x73\x18\x64\x18\x73\x18\x36\x18\x20\x18",
@@ -296,27 +296,27 @@ test "decoding UTF16 (alias for UTF16LE) encoded data to String" {
 
 ///|
 test "decode_to/UTF16" {
-  let buf = @buffer.new(size_hint=20)
-  buf.write_bytes(b"\x65\x18")
-  buf.write_bytes(b"\x20\x18")
-  buf.write_bytes(b"\x73\x18")
-  buf.write_bytes(b"\x64\x18")
-  buf.write_bytes(b"\x73\x18")
-  buf.write_bytes(b"\x36\x18")
-  buf.write_bytes(b"\x20\x18")
+  let buf = Buffer(capacity=20)
+  buf.write_bytesview(b"\x65\x18")
+  buf.write_bytesview(b"\x20\x18")
+  buf.write_bytesview(b"\x73\x18")
+  buf.write_bytesview(b"\x64\x18")
+  buf.write_bytesview(b"\x73\x18")
+  buf.write_bytesview(b"\x36\x18")
+  buf.write_bytesview(b"\x20\x18")
   let decoder = @encoding.decoder(UTF16)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(buf.to_bytes(), acc)
   inspect(acc.to_string(), content="ᡥᠠᡳᡤᡳᠶᠠ")
 }
 
 ///|
 test "decoding UTF16BE encoded data to String" {
-  let buf = @buffer.new(size_hint=10)
-  buf.write_bytes(b"\xd8\x3d\xdc\x08")
-  buf.write_bytes(b"\xd8\x3d\xdc\x31")
-  buf.write_bytes(b"\xd8\x3d\xdc\x07")
-  buf.write_bytes(b"\xd8\x3d\xdc\x30")
+  let buf = Buffer(capacity=10)
+  buf.write_bytesview(b"\xd8\x3d\xdc\x08")
+  buf.write_bytesview(b"\xd8\x3d\xdc\x31")
+  buf.write_bytesview(b"\xd8\x3d\xdc\x07")
+  buf.write_bytesview(b"\xd8\x3d\xdc\x30")
   assert_eq(
     buf.to_bytes(),
     b"\xd8\x3d\xdc\x08\xd8\x3d\xdc\x31\xd8\x3d\xdc\x07\xd8\x3d\xdc\x30",
@@ -328,23 +328,23 @@ test "decoding UTF16BE encoded data to String" {
 
 ///|
 test "decode_to/UTF16BE" {
-  let buf = @buffer.new(size_hint=10)
-  buf.write_bytes(b"\xd8\x3d\xdc\x08")
-  buf.write_bytes(b"\xd8\x3d\xdc\x31")
-  buf.write_bytes(b"\xd8\x3d\xdc\x07")
-  buf.write_bytes(b"\xd8\x3d\xdc\x30")
+  let buf = Buffer(capacity=10)
+  buf.write_bytesview(b"\xd8\x3d\xdc\x08")
+  buf.write_bytesview(b"\xd8\x3d\xdc\x31")
+  buf.write_bytesview(b"\xd8\x3d\xdc\x07")
+  buf.write_bytesview(b"\xd8\x3d\xdc\x30")
   let decoder = @encoding.decoder(UTF16BE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(buf.to_bytes(), acc)
   inspect(acc.to_string(), content="🐈🐱🐇🐰")
 }
 
 ///|
 test "decoding UTF8 encoded data to String" {
-  let buf = @buffer.new(size_hint=10)
-  buf.write_bytes(b"\xe4\xbd\xa0") // 你
-  buf.write_bytes(b"\xe5\xa5\xbd") // 好
-  buf.write_bytes(b"\xf0\x9f\x91\x80") // 👀
+  let buf = Buffer(capacity=10)
+  buf.write_bytesview(b"\xe4\xbd\xa0") // 你
+  buf.write_bytesview(b"\xe5\xa5\xbd") // 好
+  buf.write_bytesview(b"\xf0\x9f\x91\x80") // 👀
   assert_eq(buf.to_bytes(), b"\xe4\xbd\xa0\xe5\xa5\xbd\xf0\x9f\x91\x80")
   let decoder = @encoding.decoder(UTF8)
   let chars = decoder.decode(buf.to_bytes())
@@ -353,12 +353,12 @@ test "decoding UTF8 encoded data to String" {
 
 ///|
 test "decode_to/UTF8" {
-  let buf = @buffer.new(size_hint=10)
-  buf.write_bytes(b"\xe4\xbd\xa0") // 你
-  buf.write_bytes(b"\xe5\xa5\xbd") // 好
-  buf.write_bytes(b"\xf0\x9f\x91\x80") // 👀
+  let buf = Buffer(capacity=10)
+  buf.write_bytesview(b"\xe4\xbd\xa0") // 你
+  buf.write_bytesview(b"\xe5\xa5\xbd") // 好
+  buf.write_bytesview(b"\xf0\x9f\x91\x80") // 👀
   let decoder = @encoding.decoder(UTF8)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(buf.to_bytes(), acc)
   inspect(acc.to_string(), content="你好👀")
 }
@@ -366,10 +366,8 @@ test "decode_to/UTF8" {
 ///|
 test "decoding UTF8 encoded bytes to String" {
   let src = "👋再见"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf8_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf8(src)
   assert_eq(buf.to_bytes(), b"\xf0\x9f\x91\x8b\xe5\x86\x8d\xe8\xa7\x81")
   let decoder = @encoding.decoder(UTF8)
   let chars = decoder.decode(buf.to_bytes())
@@ -379,10 +377,8 @@ test "decoding UTF8 encoded bytes to String" {
 ///|
 test "decoding UTF8 encoded data" {
   let src = "👋再见"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf8_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf8(src)
   assert_eq(buf.to_bytes(), b"\xf0\x9f\x91\x8b\xe5\x86\x8d\xe8\xa7\x81")
   let decoder = @encoding.decoder(UTF8)
   let chars = decoder.decode(buf.to_bytes())
@@ -392,80 +388,65 @@ test "decoding UTF8 encoded data" {
 ///|
 test "decoding UTF16LE encoded data with UTF8" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16le_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16le(src)
   assert_eq(
     buf.to_bytes(),
     b"\xd1\x8d\x65\x6b\x3c\xd8\xc3\xdf\x38\x6e\xf3\x6c\x3c\xd8\xca\xdf",
   )
   let decoder = @encoding.decoder(UTF8)
   // NOTE: Expected to be malformed here
-  let chars = try? decoder.decode(buf.to_bytes())
-  assert_true(chars is Err(_))
-  debug_inspect(chars, content="Err(MalformedError(<Bytes: [0xd8, 0xc3]>))")
+  let err = @test.expect_error(() => decoder.decode(buf.to_bytes()))
+  debug_inspect(err, content="MalformedError(<Bytes: [0xd8, 0xc3]>)")
 }
 
 ///|
 test "decode_to/UTF16LE-UTF8/MalformedError" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16le_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16le(src)
   let decoder = @encoding.decoder(UTF8)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   debug_inspect(
-    try? decoder.decode_to(buf.to_bytes(), acc),
-    content="Err(MalformedError(<Bytes: [0xd8, 0xc3]>))",
+    @test.expect_error(() => decoder.decode_to(buf.to_bytes(), acc)),
+    content="MalformedError(<Bytes: [0xd8, 0xc3]>)",
   )
 }
 
 ///|
 test "decode_to/UTF16LE-UTF8/TruncatedError" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16le_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16le(src)
   let bytes = buf.to_bytes()
   let bytes_view : Bytes = [..bytes[:bytes.length() - 1]]
   let decoder = @encoding.decoder(UTF16LE)
-  let acc = StringBuilder::new()
-  let result = try? decoder.decode_to(bytes_view, acc)
+  let acc = StringBuilder()
+  let result = @test.expect_error(() => decoder.decode_to(bytes_view, acc))
   debug_inspect(
     result,
-    content="Err(TruncatedError(<Bytes: [0xca, 0x00, 0x00, 0x00]>))",
+    content="TruncatedError(<Bytes: [0xca, 0x00, 0x00, 0x00]>)",
   )
 }
 
 ///|
 test "decode_to/UTF16LE-UTF8/stream" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16le_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16le(src)
   let bytes = buf.to_bytes()
   let bytes_view : Bytes = [..bytes[:bytes.length() - 1]]
   let decoder = @encoding.decoder(UTF16LE)
-  let acc = StringBuilder::new()
-  let result = try? decoder.decode_to(bytes_view, acc, stream=true)
-  debug_inspect(result, content="Ok(())")
+  let acc = StringBuilder()
+  decoder.decode_to(bytes_view, acc, stream=true)
   inspect(acc.to_string(), content="跑步🏃游泳")
-  let result = try? decoder.decode_to(
-    [bytes[bytes.length() - 1]],
-    acc,
-    stream=true,
-  )
-  debug_inspect(result, content="Ok(())")
+  decoder.decode_to([bytes[bytes.length() - 1]], acc, stream=true)
   inspect(acc.to_string(), content="跑步🏃游泳🏊")
 }
 
 ///|
 test "decode_to/empty" {
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   let decoder = @encoding.decoder(UTF8)
   decoder.decode_to(b"", acc)
   inspect(acc.to_string(), content="")
@@ -476,10 +457,8 @@ test "decode_to/empty" {
 ///|
 test "decoding UTF8 encoded data with UTF16LE" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf8_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf8(src)
   assert_eq(
     buf.to_bytes(),
     b"\xe8\xb7\x91\xe6\xad\xa5\xf0\x9f\x8f\x83\xe6\xb8\xb8\xe6\xb3\xb3\xf0\x9f\x8f\x8a",
@@ -496,12 +475,10 @@ test "decoding UTF8 encoded data with UTF16LE" {
 ///|
 test "decode_to/UTF8-UTF16LE" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf8_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf8(src)
   let decoder = @encoding.decoder(UTF16LE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(buf.to_bytes(), acc)
   // NOTE: Happens to be legal UTF16LE
   inspect(acc.to_string(), content="럨ꖭ鿰莏룦뎳鿰誏")
@@ -510,43 +487,36 @@ test "decode_to/UTF8-UTF16LE" {
 ///|
 test "decoding UTF16BE encoded data with UTF8" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16be_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16be(src)
   assert_eq(
     buf.to_bytes(),
     b"\x8d\xd1\x6b\x65\xd8\x3c\xdf\xc3\x6e\x38\x6c\xf3\xd8\x3c\xdf\xca",
   )
   let decoder = @encoding.decoder(UTF8)
   // NOTE: Expected to be malformed here
-  let chars = try? decoder.decode(buf.to_bytes())
-  assert_true(chars is Err(_))
-  debug_inspect(chars, content="Err(MalformedError(<Bytes: [0x8d]>))")
+  let err = @test.expect_error(() => decoder.decode(buf.to_bytes()))
+  debug_inspect(err, content="MalformedError(<Bytes: [0x8d]>)")
 }
 
 ///|
 test "decode_to/UTF16BE-UTF8" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16be_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16be(src)
   let decoder = @encoding.decoder(UTF8)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   debug_inspect(
-    try? decoder.decode_to(buf.to_bytes(), acc),
-    content="Err(MalformedError(<Bytes: [0x8d]>))",
+    @test.expect_error(() => decoder.decode_to(buf.to_bytes(), acc)),
+    content="MalformedError(<Bytes: [0x8d]>)",
   )
 }
 
 ///|
 test "decoding UTF8 encoded data with UTF16BE" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf8_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf8(src)
   assert_eq(
     buf.to_bytes(),
     b"\xe8\xb7\x91\xe6\xad\xa5\xf0\x9f\x8f\x83\xe6\xb8\xb8\xe6\xb3\xb3\xf0\x9f\x8f\x8a",
@@ -576,12 +546,10 @@ test "decoding UTF8 encoded data with UTF16BE" {
 ///|
 test "decode_to/UTF8-UTF16BE" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf8_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf8(src)
   let decoder = @encoding.decoder(UTF16BE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(buf.to_bytes(), acc)
   // NOTE: Happens to be legal UTF16BE
   inspect(acc.to_string(), content="釦궥较룦뎳辊")
@@ -590,10 +558,8 @@ test "decode_to/UTF8-UTF16BE" {
 ///|
 test "decoding UTF16LE encoded data with UTF16BE" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16le_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16le(src)
   assert_eq(
     buf.to_bytes(),
     b"\xd1\x8d\x65\x6b\x3c\xd8\xc3\xdf\x38\x6e\xf3\x6c\x3c\xd8\xca\xdf",
@@ -610,12 +576,10 @@ test "decoding UTF16LE encoded data with UTF16BE" {
 ///|
 test "decode_to/UTF16LE-UTF16BE" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16le_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16le(src)
   let decoder = @encoding.decoder(UTF16BE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(buf.to_bytes(), acc)
   // NOTE: Happens to be legal UTF16BE
   inspect(acc.to_string(), content="톍敫㳘쏟㡮㳘쫟")
@@ -624,10 +588,8 @@ test "decode_to/UTF16LE-UTF16BE" {
 ///|
 test "decoding UTF16BE encoded data with UTF16LE" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16be_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16be(src)
   assert_eq(
     buf.to_bytes(),
     b"\x8d\xd1\x6b\x65\xd8\x3c\xdf\xc3\x6e\x38\x6c\xf3\xd8\x3c\xdf\xca",
@@ -644,12 +606,10 @@ test "decoding UTF16BE encoded data with UTF16LE" {
 ///|
 test "decode_to/UTF16BE-UTF16LE" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16be_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16be(src)
   let decoder = @encoding.decoder(UTF16LE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_to(buf.to_bytes(), acc)
   // NOTE: Happens to be legal UTF16LE
   inspect(acc.to_string(), content="톍敫㳘쏟㡮㳘쫟")
@@ -658,10 +618,8 @@ test "decode_to/UTF16BE-UTF16LE" {
 ///|
 test "lossy decoding UTF16LE encoded data with UTF8" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16le_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16le(src)
   assert_eq(
     buf.to_bytes(),
     b"\xd1\x8d\x65\x6b\x3c\xd8\xc3\xdf\x38\x6e\xf3\x6c\x3c\xd8\xca\xdf",
@@ -677,12 +635,10 @@ test "lossy decoding UTF16LE encoded data with UTF8" {
 ///|
 test "decode_lossy_to/UTF16LE-UTF8" {
   let src = "跑步🏃游泳🏊"
-  let buf = @buffer.new(size_hint=10)
-  for s in src {
-    @encoding.write_utf16le_char(buf, s)
-  }
+  let buf = Buffer(capacity=10)
+  buf.write_string_utf16le(src)
   let decoder = @encoding.decoder(UTF8)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_lossy_to(buf.to_bytes(), acc)
   inspect(acc.to_string(), content="эek<��n��")
 }
@@ -696,7 +652,7 @@ test "lossy decoding UTF16LE incorrectly encoded data to String" {
   inspect(chars, content="�")
   assert_eq(chars.length(), 1)
   assert_eq(
-    Int::unsafe_to_char(chars.code_unit_at(0).to_int()),
+    Int32::unsafe_to_char(chars.code_unit_at(0).to_int()),
     @encoding.U_REP,
   )
 }
@@ -706,7 +662,7 @@ test "decode_lossy_to/UTF16LE" {
   let src = b"\x00\xD8"
   assert_eq(src, b"\x00\xd8")
   let decoder = @encoding.decoder(UTF16LE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_lossy_to(src, acc)
   inspect(acc.to_string(), content="�")
 }
@@ -720,7 +676,7 @@ test "lossy decoding UTF16 (alias for UTF16LE) incorrectly encoded data to Strin
   inspect(chars, content="�")
   assert_eq(chars.length(), 1)
   assert_eq(
-    Int::unsafe_to_char(chars.code_unit_at(0).to_int()),
+    Int32::unsafe_to_char(chars.code_unit_at(0).to_int()),
     @encoding.U_REP,
   )
 }
@@ -730,7 +686,7 @@ test "decode_lossy_to/UTF16" {
   let src = b"\x00\xD8"
   assert_eq(src, b"\x00\xd8")
   let decoder = @encoding.decoder(UTF16)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_lossy_to(src, acc)
   inspect(acc.to_string(), content="�")
 }
@@ -744,7 +700,7 @@ test "lossy decoding UTF16BE incorrectly encoded data to String" {
   inspect(chars, content="�")
   assert_eq(chars.length(), 1)
   assert_eq(
-    Int::unsafe_to_char(chars.code_unit_at(0).to_int()),
+    Int32::unsafe_to_char(chars.code_unit_at(0).to_int()),
     @encoding.U_REP,
   )
 }
@@ -754,7 +710,7 @@ test "decode_lossy_to/UTF16BE" {
   let src = b"\xD8\x00"
   assert_eq(src, b"\xd8\x00")
   let decoder = @encoding.decoder(UTF16BE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_lossy_to(src, acc)
   inspect(acc.to_string(), content="�")
 }
@@ -770,7 +726,7 @@ test "lossy decoding UTF16BE which is `HI+!LO`" {
   inspect(chars, content="�H") // ✅
   assert_eq(chars.length(), 2)
   assert_eq(
-    Int::unsafe_to_char(chars.code_unit_at(0).to_int()),
+    Int32::unsafe_to_char(chars.code_unit_at(0).to_int()),
     @encoding.U_REP,
   )
   debug_inspect(chars.get_char(1), content="Some('H')")
@@ -781,7 +737,7 @@ test "decode_lossy_to/UTF16BE_2" {
   let src = b"\xD8\x00\x00\x48"
   assert_eq(src, b"\xd8\x00\x00\x48")
   let decoder = @encoding.decoder(UTF16BE)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_lossy_to(src, acc)
 
   // NOTE(jinser): should decode as many characters as possible
@@ -792,32 +748,32 @@ test "decode_lossy_to/UTF16BE_2" {
 /// Well-Formed UTF-8 Byte Sequences
 /// https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/#G27506
 test "lossy decoding UTF8 incorrectly encoded data to String" {
-  let buf = @buffer.new(size_hint=10)
-  buf.write_bytes(b"\xE0\x9F\x80")
+  let buf = Buffer(capacity=10)
+  buf.write_bytesview(b"\xE0\x9F\x80")
   assert_eq(buf.to_bytes(), b"\xe0\x9f\x80")
   let decoder = @encoding.decoder(UTF8)
   let chars = decoder.decode_lossy(buf.to_bytes())
   inspect(chars, content="�")
   assert_eq(
-    Int::unsafe_to_char(chars.code_unit_at(0).to_int()),
+    Int32::unsafe_to_char(chars.code_unit_at(0).to_int()),
     @encoding.U_REP,
   )
 }
 
 ///|
 test "decode_lossy_to/UTF8" {
-  let buf = @buffer.new(size_hint=10)
-  buf.write_bytes(b"\xE0\x9F\x80")
+  let buf = Buffer(capacity=10)
+  buf.write_bytesview(b"\xE0\x9F\x80")
   assert_eq(buf.to_bytes(), b"\xe0\x9f\x80")
   let decoder = @encoding.decoder(UTF8)
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   decoder.decode_lossy_to(buf.to_bytes(), acc)
   inspect(acc.to_string(), content="�")
 }
 
 ///|
 test "decode_lossy_to/empty" {
-  let acc = StringBuilder::new()
+  let acc = StringBuilder()
   let decoder = @encoding.decoder(UTF8)
   decoder.decode_lossy_to(b"", acc)
   inspect(acc.to_string(), content="")
@@ -837,8 +793,7 @@ test "Not all UTF16LE is format-legal UTF16BE and vice versa" {
 
   // invalid in UTF16BE
   let decoder_utf16be = @encoding.decoder(UTF16BE)
-  let malformedError = try? decoder_utf16be.decode(bytes_le)
-  assert_true(malformedError is Err(_))
+  @test.assert_raise(() => decoder_utf16be.decode(bytes_le))
 
   // vice versa
   let bytes_be = b"\x00\xD8\x00\xD9"
@@ -850,6 +805,5 @@ test "Not all UTF16LE is format-legal UTF16BE and vice versa" {
 
   // invalid in UTF16LE
   let decoder_utf16le = @encoding.decoder(UTF16LE)
-  let malformedError = try? decoder_utf16le.decode(bytes_be)
-  assert_true(malformedError is Err(_))
+  @test.assert_raise(() => decoder_utf16le.decode(bytes_be))
 }

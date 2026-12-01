@@ -14,12 +14,13 @@
 
 ///|
 /// Time offset from UTC.
+#derive(Debug)
 struct ZoneOffset {
   id : String // e.g. "Z", "+08:00", "-05:30", etc.
   abbrev : String // e.g. "PST", "CST", "EST", "UTC", etc.
-  seconds : Int
+  seconds : Int32
   dst : Bool // daylight savings time
-} derive(Debug)
+}
 
 ///|
 let max_offset_hours = 18
@@ -28,14 +29,14 @@ let max_offset_hours = 18
 let min_offset_hours = -18
 
 ///|
-let max_offset_seconds : Int = max_offset_hours * seconds_per_hour.to_int()
+let max_offset_seconds : Int32 = max_offset_hours * seconds_per_hour.to_int()
 
 ///|
-let min_offset_seconds : Int = min_offset_hours * seconds_per_hour.to_int()
+let min_offset_seconds : Int32 = min_offset_hours * seconds_per_hour.to_int()
 
 ///|
 /// UTC+0 offset.
-pub let utc_offset : ZoneOffset = ZoneOffset::{
+pub let utc_offset : ZoneOffset = {
   id: "Z",
   abbrev: "UTC",
   seconds: 0,
@@ -45,11 +46,11 @@ pub let utc_offset : ZoneOffset = ZoneOffset::{
 ///|
 /// Creates a offset from hours, minutes and seconds.
 pub fn ZoneOffset::of(
-  hours? : Int = 0,
-  minutes? : Int = 0,
-  seconds? : Int = 0,
-  abbrev? : String = "",
-  dst? : Bool = false,
+  hours~ : Int32 = 0,
+  minutes~ : Int32 = 0,
+  seconds~ : Int32 = 0,
+  abbrev~ : String = "",
+  dst~ : Bool = false,
 ) -> ZoneOffset raise Error {
   validate_offset(hours, minutes, seconds)
   let secs = hours * seconds_per_hour.to_int() +
@@ -61,9 +62,9 @@ pub fn ZoneOffset::of(
 ///|
 /// Creates a offset from seconds.
 pub fn ZoneOffset::from_seconds(
-  seconds : Int,
-  abbrev? : String = "",
-  dst? : Bool = false,
+  seconds : Int32,
+  abbrev~ : String = "",
+  dst~ : Bool = false,
 ) -> ZoneOffset raise Error {
   if seconds == 0 {
     return utc_offset
@@ -71,7 +72,7 @@ pub fn ZoneOffset::from_seconds(
   if seconds < min_offset_seconds || seconds > max_offset_seconds {
     fail(invalid_offset_err)
   }
-  { id: create_id(seconds), abbrev, seconds, dst }
+  { id: create_id(seconds), abbrev, seconds, dst, }
 }
 
 ///|
@@ -87,20 +88,20 @@ pub fn ZoneOffset::abbreviation(self : ZoneOffset) -> String {
 }
 
 ///|
-pub impl Show for ZoneOffset with output(self : ZoneOffset, logger : &Logger) {
+pub impl Show for ZoneOffset with fn output(self : ZoneOffset, logger : &Logger) {
   logger.write_string(self.to_string())
 }
 
 ///|
-pub impl Eq for ZoneOffset with equal(self : ZoneOffset, other : ZoneOffset) -> Bool {
+pub impl Eq for ZoneOffset with fn equal(self : ZoneOffset, other : ZoneOffset) -> Bool {
   self.seconds == other.seconds
 }
 
 ///|
-pub impl Compare for ZoneOffset with compare(
+pub impl Compare for ZoneOffset with fn compare(
   self : ZoneOffset,
   other : ZoneOffset,
-) -> Int {
+) -> Int32 {
   other.seconds - self.seconds
 }
 
@@ -112,18 +113,20 @@ pub fn ZoneOffset::id(self : ZoneOffset) -> String {
 
 ///|
 /// Returns the total seconds of this offset.
-pub fn ZoneOffset::seconds(self : ZoneOffset) -> Int {
+pub fn ZoneOffset::seconds(self : ZoneOffset) -> Int32 {
   self.seconds
 }
 
 ///|
-/// Checks if this offset is daylight saving time.
+/// Reports the daylight-saving flag supplied by the timezone data source.
+/// JavaScript host zones do not expose this metadata and return false;
+/// for those zones, false does not establish that standard time is in effect.
 pub fn ZoneOffset::is_dst(self : ZoneOffset) -> Bool {
   self.dst
 }
 
 ///|
-fn create_id(secs : Int) -> String {
+fn create_id(secs : Int32) -> String {
   if secs == 0 {
     return "Z"
   }
@@ -133,7 +136,7 @@ fn create_id(secs : Int) -> String {
     seconds_per_hour.to_int() /
     seconds_per_minute.to_int()
   let offset_secs = abs_secs % seconds_per_minute.to_int()
-  let buf = StringBuilder::new(size_hint=9)
+  let buf = StringBuilder(capacity=9)
   buf.write_char(if secs < 0 { '-' } else { '+' })
   buf.write_string(add_prefix_zero(offset_hours.to_string(), 2))
   buf.write_char(':')
@@ -146,7 +149,7 @@ fn create_id(secs : Int) -> String {
 }
 
 ///|
-fn validate_offset(h : Int, m : Int, s : Int) -> Unit raise Error {
+fn validate_offset(h : Int32, m : Int32, s : Int32) -> Unit raise Error {
   if h < min_offset_hours || h > max_offset_hours {
     fail(invalid_offset_err)
   }
@@ -167,3 +170,19 @@ fn validate_offset(h : Int, m : Int, s : Int) -> Unit raise Error {
   }
   ()
 }
+
+///|
+#deprecated
+pub extend ZoneOffset with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend ZoneOffset with Show::{output}
+
+///|
+#deprecated
+pub extend ZoneOffset with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend ZoneOffset with Compare::{op_lt, op_le, op_ge, compare, op_gt}

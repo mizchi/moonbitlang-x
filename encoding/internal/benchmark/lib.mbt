@@ -21,16 +21,16 @@ fn random_chars(rand : @random.Rand) -> Char {
   if i >= 0xD800 && i <= 0xDFFF {
     return random_chars(rand)
   }
-  Int::unsafe_to_char(i)
+  Int32::unsafe_to_char(i)
 }
 
 ///|
 fn random_bytes(
   rand : @random.Rand,
-  n : Int,
+  n : Int32,
   write_char : (@buffer.Buffer, Char) -> Unit,
 ) -> Bytes {
-  let buf = @buffer.new(size_hint=n * 4)
+  let buf = Buffer(capacity=n * 4)
   for _ in 0..<n {
     write_char(buf, random_chars(rand))
   }
@@ -38,18 +38,18 @@ fn random_bytes(
 }
 
 ///|
-fn random_utf8(rand : @random.Rand, n : Int) -> Bytes {
-  random_bytes(rand, n, @encoding.write_utf8_char)
+fn random_utf8(rand : @random.Rand, n : Int32) -> Bytes {
+  random_bytes(rand, n, @buffer.Buffer::write_char_utf8)
 }
 
 ///|
-fn random_utf16le(rand : @random.Rand, n : Int) -> Bytes {
-  random_bytes(rand, n, @encoding.write_utf16le_char)
+fn random_utf16le(rand : @random.Rand, n : Int32) -> Bytes {
+  random_bytes(rand, n, @buffer.Buffer::write_char_utf16le)
 }
 
 ///|
-fn random_utf16be(rand : @random.Rand, n : Int) -> Bytes {
-  random_bytes(rand, n, @encoding.write_utf16be_char)
+fn random_utf16be(rand : @random.Rand, n : Int32) -> Bytes {
+  random_bytes(rand, n, @buffer.Buffer::write_char_utf16be)
 }
 
 ///|
@@ -67,7 +67,11 @@ pub fn bench_decoding_streaming(
   let test_data_group = test_data.to_array().chunks(1000).map(Bytes::from_array)
   let decoder = @encoding.decoder(encoding)
   for td in test_data_group {
-    guard (try? decoder.consume(td)) is Ok(_)
+    try decoder.consume(td) catch {
+      _ => return
+    } noraise {
+      _ => ()
+    }
   }
   println("decoded data \{test_data.length()}")
 }
@@ -85,6 +89,10 @@ pub fn bench_decoding_batch(
   let rand = @random.Rand::chacha8(seed~)
   let test_data = random(rand, 1024000)
   let decoder = @encoding.decoder(encoding)
-  guard (try? decoder.decode(test_data)) is Ok(_)
+  try decoder.decode(test_data) catch {
+    _ => return
+  } noraise {
+    _ => ()
+  }
   println("decoded data \{test_data.length()}")
 }

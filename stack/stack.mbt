@@ -25,12 +25,12 @@
 /// ```
 #as_free_fn
 pub fn[T] Stack::new() -> Stack[T] {
-  { elements: @list.List::new(), len: 0 }
+  { elements: List([]), len: 0, }
 }
 
 ///|
 test "new" {
-  let s : Stack[Int] = new()
+  let s : Stack[Int32] = new()
   inspect(s, content="Stack::[]")
 }
 
@@ -44,7 +44,7 @@ test "new" {
 ///   assert_eq(s.length(), 3)
 /// ```
 pub fn[T] Stack::from_array(array : Array[T]) -> Stack[T] {
-  { elements: @list.from_array(array), len: array.length() }
+  { elements: List(array), len: array.length(), }
 }
 
 ///|
@@ -58,7 +58,7 @@ test "from_array" {
 pub fn[T] Stack::from_iter(iter : Iter[T]) -> Stack[T] {
   let mut len = 0
   let elements = @list.from_iter(iter.tap(_ => len += 1))
-  { elements, len }
+  { elements, len, }
 }
 
 ///|
@@ -79,7 +79,7 @@ test "from_iter" {
 /// ```
 #as_free_fn
 pub fn[T] Stack::of(array : FixedArray[T]) -> Stack[T] {
-  { elements: @list.from_array(array), len: array.length() }
+  { elements: List(array), len: array.length(), }
 }
 
 ///|
@@ -89,7 +89,7 @@ test "of" {
 }
 
 ///|
-pub impl[T : Show] Show for Stack[T] with output(self, logger : &Logger) -> Unit {
+pub impl[T : Show] Show for Stack[T] with fn output(self, logger : &Logger) -> Unit {
   logger.write_string("Stack::[")
   let mut i = 0
   self.elements.each(fn(t) {
@@ -103,8 +103,15 @@ pub impl[T : Show] Show for Stack[T] with output(self, logger : &Logger) -> Unit
 }
 
 ///|
+pub impl[T : Debug] Debug for Stack[T] with fn to_repr(self : Stack[T]) -> Repr {
+  Repr::ctor("Stack", [
+    (None, Repr::array(self.elements.iter().map(fn(t) { Repr(t) }).collect())),
+  ])
+}
+
+///|
 test "to_string" {
-  let empty : Stack[Int] = new()
+  let empty : Stack[Int32] = new()
   inspect(empty, content="Stack::[]")
   inspect(of([1, 2, 3, 4, 5]), content="Stack::[1, 2, 3, 4, 5]")
 }
@@ -120,7 +127,7 @@ test "to_string" {
 ///   assert_eq(s1.length(), 3)
 /// ```
 pub fn[T] Stack::from_stack(other : Stack[T]) -> Stack[T] {
-  { ..other }
+  { ..other, }
 }
 
 ///|
@@ -141,7 +148,7 @@ test "from_stack" {
 ///   assert_eq(s.length(), 0)
 /// ```
 pub fn[T] Stack::clear(self : Stack[T]) -> Unit {
-  self.elements = @list.empty()
+  self.elements = List([])
   self.len = 0
 }
 
@@ -213,7 +220,7 @@ pub fn[T] Stack::push_stack(self : Stack[T], stack : Stack[T]) -> Unit {
 ///|
 test "push_stack" {
   let s = of([1, 2, 3])
-  let s1 : Stack[Int] = new()
+  let s1 : Stack[Int32] = new()
   s1.push_stack(s)
   inspect(s1, content="Stack::[3, 2, 1]")
   inspect(s.length() == s1.length(), content="true")
@@ -235,7 +242,7 @@ pub fn[T] Stack::push_array(self : Stack[T], array : Array[T]) -> Unit {
 
 ///|
 test "push_array" {
-  let s : Stack[Int] = new()
+  let s : Stack[Int32] = new()
   s.push_array([1, 2, 3])
   inspect(s, content="Stack::[3, 2, 1]")
   inspect(s.len, content="3")
@@ -268,7 +275,7 @@ pub fn[T] Stack::pop(self : Stack[T]) -> T? {
 ///|
 test "pop" {
   let s = of([1, 2, 3])
-  let s1 : Stack[Int] = new()
+  let s1 : Stack[Int32] = new()
   debug_inspect(s.pop(), content="Some(1)")
   inspect(s, content="Stack::[2, 3]")
   inspect(s.len, content="2")
@@ -355,7 +362,7 @@ pub fn[T] Stack::drop_result(self : Stack[T]) -> Result[Unit, Unit] {
 ///|
 test "drop_result" {
   let s = of([1, 2, 3])
-  let s1 : Stack[Int] = new()
+  let s1 : Stack[Int32] = new()
   inspect(s1.drop_result() == Err(()), content="true")
   inspect(s.drop_result() == Ok(()), content="true")
   inspect(s, content="Stack::[2, 3]")
@@ -396,7 +403,7 @@ pub fn[T] Stack::unsafe_peek(self : Stack[T]) -> T {
 
 ///|
 test "unsafe_peek" {
-  let s : Stack[Int] = of([1, 2, 3])
+  let s : Stack[Int32] = of([1, 2, 3])
   inspect(s.unsafe_peek(), content="1")
   inspect(s, content="Stack::[1, 2, 3]")
   inspect(s.len, content="3")
@@ -426,7 +433,7 @@ test "is_empty" {
 
 ///|
 /// Returns the number of elements of the Stack
-pub fn[T] Stack::length(self : Stack[T]) -> Int {
+pub fn[T] Stack::length(self : Stack[T]) -> Int32 {
   self.len
 }
 
@@ -446,7 +453,7 @@ pub fn[T] Stack::each(self : Stack[T], f : (T) -> Unit) -> Unit {
 
 ///|
 test "iter" {
-  let s : Stack[Int] = new()
+  let s : Stack[Int32] = new()
   let mut sum = 0
   let mut sub = 0
   s.each(fn(i) { sum = sum + i })
@@ -545,3 +552,11 @@ test "equal" {
   inspect(of([2, 4, 6]).equal(of([2, 4, 6])), content="true")
   inspect(of([2, 4, 6]).equal(of([2, 4, 7])), content="false")
 }
+
+///|
+#deprecated
+pub extend Stack with Show::{to_string, output}
+
+///|
+#deprecated
+pub extend Stack with Debug::{to_repr}

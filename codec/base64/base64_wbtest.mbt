@@ -16,9 +16,9 @@
 struct CustomBytes(BytesView)
 
 ///|
-impl Show for CustomBytes with output(self, logger) {
+impl Show for CustomBytes with fn output(self, logger) {
   for b in self.0 {
-    if b is (b' '..=b'~') {
+    if b is (b' '..<=b'~') {
       logger.write_char(b.to_char())
     } else {
       logger.write_string(
@@ -53,5 +53,8 @@ test "base64 decode" {
 
 ///|
 test "base64 decode with errors" {
-  debug_inspect(try? decode("中文"), content="Err(InvalidChar('中'))")
+  debug_inspect(
+    @test.expect_error(() => decode("中文")),
+    content="InvalidChar('中')",
+  )
 }

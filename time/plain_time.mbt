@@ -14,23 +14,24 @@
 
 ///|
 /// A time without a time zone
+#derive(Eq, Compare, Debug)
 struct PlainTime {
-  hour : Int
-  minute : Int
-  second : Int
-  nanosecond : Int
-} derive(Eq, Compare)
+  hour : Int32
+  minute : Int32
+  second : Int32
+  nanosecond : Int32
+}
 
 ///|
 /// Creates a PlainTime from the hour, minute, second and nanosecond.
 pub fn PlainTime::of(
-  hour : Int,
-  minute : Int,
-  second : Int,
-  nanosecond : Int,
+  hour : Int32,
+  minute : Int32,
+  second : Int32,
+  nanosecond : Int32,
 ) -> PlainTime raise Error {
   if validate_time(hour, minute, second, nanosecond) {
-    { hour, minute, second, nanosecond }
+    { hour, minute, second, nanosecond, }
   } else {
     fail(invalid_time_err)
   }
@@ -38,37 +39,39 @@ pub fn PlainTime::of(
 
 ///|
 /// Creates a PlainTime from a string, like '10:20:30.45678'.
+#deprecated("Use `PlainTime::from_str` instead")
 pub fn PlainTime::from_string(str : String) -> PlainTime raise Error {
+  PlainTime::parse_str(str)
+}
+
+///|
+fn PlainTime::parse_str(str : StringView) -> PlainTime raise Error {
   let (hour, minute, second, nanosecond) = lexmatch str with longest {
-    (("[0-9]{2}" as hour_str) ":" ("[0-9]{2}" as minute_str)) =>
+    (re"^[0-9]{2}" as hour_str) + re":" + (re"[0-9]{2}$" as minute_str) =>
       (@string.parse_int(hour_str), @string.parse_int(minute_str), 0, 0)
-    (
-      ("[0-9]{2}" as hour_str)
-      ":"
-      ("[0-9]{2}" as minute_str)
-      ":"
-      ("[0-9]{2}" as second_str)
-    ) =>
+    (re"^[0-9]{2}" as hour_str) +
+    re":" +
+    (re"[0-9]{2}" as minute_str) +
+    re":" +
+    (re"[0-9]{2}$" as second_str) =>
       (
         @string.parse_int(hour_str),
         @string.parse_int(minute_str),
         @string.parse_int(second_str),
         0,
       )
-    (
-      ("[0-9]{2}" as hour_str)
-      ":"
-      ("[0-9]{2}" as minute_str)
-      ":"
-      ("[0-9]{2}" as second_str)
-      "."
-      ("[0-9]{1,9}" as nanosecond_str)
-    ) =>
+    (re"^[0-9]{2}" as hour_str) +
+    re":" +
+    (re"[0-9]{2}" as minute_str) +
+    re":" +
+    (re"[0-9]{2}" as second_str) +
+    re"\." +
+    (re"[0-9]{1,9}$" as nanosecond_str) =>
       (
         @string.parse_int(hour_str),
         @string.parse_int(minute_str),
         @string.parse_int(second_str),
-        @string.parse_int(add_suffix_zero(nanosecond_str.to_owned(), 9)),
+        @string.parse_int(add_suffix_zero(nanosecond_str, 9)),
       )
     _ => fail(invalid_time_err)
   }
@@ -76,9 +79,14 @@ pub fn PlainTime::from_string(str : String) -> PlainTime raise Error {
 }
 
 ///|
+pub impl @string.FromStr for PlainTime with fn from_str(str) {
+  PlainTime::parse_str(str)
+}
+
+///|
 /// Returns a string representing the time.
 pub fn PlainTime::to_string(self : PlainTime) -> String {
-  let buf = StringBuilder::new(size_hint=8)
+  let buf = StringBuilder(capacity=8)
   buf.write_string(add_prefix_zero(self.hour.to_string(), 2))
   buf.write_char(':')
   buf.write_string(add_prefix_zero(self.minute.to_string(), 2))
@@ -91,41 +99,62 @@ pub fn PlainTime::to_string(self : PlainTime) -> String {
 }
 
 ///|
-pub impl Show for PlainTime with output(self : PlainTime, logger : &Logger) -> Unit {
+pub impl Show for PlainTime with fn output(self : PlainTime, logger : &Logger) -> Unit {
   logger.write_string(self.to_string())
 }
 
 ///|
+/// Converts a PlainTime to its JSON representation as a string.
+pub impl ToJson for PlainTime with fn to_json(self : PlainTime) -> Json {
+  Json::string(self.to_string())
+}
+
+///|
+/// Creates a PlainTime from its JSON representation.
+pub impl FromJson for PlainTime with fn from_json(json, path) {
+  guard json is String(s) else {
+    raise JsonDecodeError(
+      (path, "PlainTime::from_json: expected string representation"),
+    )
+  }
+  PlainTime::parse_str(s) catch {
+    _ =>
+      raise JsonDecodeError(
+        (path, "PlainTime::from_json: invalid plaintime string - \{s}"),
+      )
+  }
+}
+
+///|
 /// Returns the hour of this time.
-pub fn PlainTime::hour(self : PlainTime) -> Int {
+pub fn PlainTime::hour(self : PlainTime) -> Int32 {
   self.hour
 }
 
 ///|
 /// Returns the minute of this time.
-pub fn PlainTime::minute(self : PlainTime) -> Int {
+pub fn PlainTime::minute(self : PlainTime) -> Int32 {
   self.minute
 }
 
 ///|
 /// Returns the second of this time.
-pub fn PlainTime::second(self : PlainTime) -> Int {
+pub fn PlainTime::second(self : PlainTime) -> Int32 {
   self.second
 }
 
 ///|
 /// Returns the nanosecond of this time.
-pub fn PlainTime::nanosecond(self : PlainTime) -> Int {
+pub fn PlainTime::nanosecond(self : PlainTime) -> Int32 {
   self.nanosecond
 }
 
 ///|
 /// Returns the total seconds of this time.
-pub fn PlainTime::second_of_day(self : PlainTime) -> Int {
-  let sec = self.hour * seconds_per_hour.to_int() +
-    self.minute * seconds_per_minute.to_int() +
-    self.second
-  sec
+pub fn PlainTime::second_of_day(self : PlainTime) -> Int32 {
+  self.hour * seconds_per_hour.to_int() +
+  self.minute * seconds_per_minute.to_int() +
+  self.second
 }
 
 ///|
@@ -137,7 +166,7 @@ pub fn PlainTime::nanosecond_of_day(self : PlainTime) -> Int64 {
 
 ///|
 /// Creates a PlainTime from the total seconds of the day.
-pub fn PlainTime::from_second_of_day(second : Int) -> PlainTime raise Error {
+pub fn PlainTime::from_second_of_day(second : Int32) -> PlainTime raise Error {
   if second < 0 || second > seconds_per_day.to_int() {
     fail(invalid_time_err)
   }
@@ -168,7 +197,7 @@ pub fn PlainTime::from_nanosecond_of_day(
 }
 
 ///|
-/// Adds specified hours to this time, and returns a new time.
+/// Adds the given number of hours, wrapping across midnight in either direction.
 pub fn PlainTime::add_hours(
   self : PlainTime,
   hours : Int64,
@@ -176,7 +205,8 @@ pub fn PlainTime::add_hours(
   if hours == 0L {
     return self
   }
-  let new_hour = (hours % hours_per_day + self.hour.to_int64()) % hours_per_day
+  let new_hour = (hours % hours_per_day + self.hour.to_int64() + hours_per_day) %
+    hours_per_day
   PlainTime::of(new_hour.to_int(), self.minute, self.second, self.nanosecond)
 }
 
@@ -269,7 +299,7 @@ pub fn PlainTime::add_duration(
 /// Returns a new time with the specified hour.
 pub fn PlainTime::with_hour(
   self : PlainTime,
-  hour : Int,
+  hour : Int32,
 ) -> PlainTime raise Error {
   if hour == self.hour {
     return self
@@ -281,7 +311,7 @@ pub fn PlainTime::with_hour(
 /// Returns a new time with the specified minute.
 pub fn PlainTime::with_minute(
   self : PlainTime,
-  minute : Int,
+  minute : Int32,
 ) -> PlainTime raise Error {
   if minute == self.minute {
     return self
@@ -293,7 +323,7 @@ pub fn PlainTime::with_minute(
 /// Returns a new time with the specified second.
 pub fn PlainTime::with_second(
   self : PlainTime,
-  second : Int,
+  second : Int32,
 ) -> PlainTime raise Error {
   if second == self.second {
     return self
@@ -305,7 +335,7 @@ pub fn PlainTime::with_second(
 /// Returns a new time with the specified nanosecond.
 pub fn PlainTime::with_nanosecond(
   self : PlainTime,
-  nanosecond : Int,
+  nanosecond : Int32,
 ) -> PlainTime raise Error {
   if nanosecond == self.nanosecond {
     return self
@@ -326,7 +356,7 @@ pub fn PlainTime::until(
 ///|
 /// Combines this time with a date to creates a PlainDateTime
 pub fn PlainTime::at_date(self : PlainTime, date : PlainDate) -> PlainDateTime {
-  PlainDateTime::{ date, time: self }
+  { date, time: self, }
 }
 
 // *****************************
@@ -388,7 +418,7 @@ let nanoseconds_per_hour : Int64 = nanoseconds_per_minute * minutes_per_hour
 let nanoseconds_per_day : Int64 = nanoseconds_per_second * seconds_per_day
 
 ///|
-fn validate_time(h : Int, m : Int, s : Int, ns : Int) -> Bool {
+fn validate_time(h : Int32, m : Int32, s : Int32, ns : Int32) -> Bool {
   let valid_hour = validate_hour(h)
   let valid_minute = validate_minute(m)
   let valid_second = validate_second(s)
@@ -398,21 +428,49 @@ fn validate_time(h : Int, m : Int, s : Int, ns : Int) -> Bool {
 }
 
 ///|
-fn validate_hour(h : Int) -> Bool {
+fn validate_hour(h : Int32) -> Bool {
   h >= min_hour && h <= max_hour
 }
 
 ///|
-fn validate_minute(m : Int) -> Bool {
+fn validate_minute(m : Int32) -> Bool {
   m >= min_minute && m <= max_minute
 }
 
 ///|
-fn validate_second(s : Int) -> Bool {
+fn validate_second(s : Int32) -> Bool {
   s >= min_second && s <= max_second
 }
 
 ///|
-fn validate_nano(n : Int) -> Bool {
+fn validate_nano(n : Int32) -> Bool {
   n >= min_nanosecond && n <= max_nanosecond
 }
+
+///|
+#deprecated
+pub extend PlainTime with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend PlainTime with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+
+///|
+#deprecated
+pub extend PlainTime with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend PlainTime with @string.FromStr::{from_str}
+
+///|
+#deprecated
+pub extend PlainTime with Show::{output}
+
+///|
+#deprecated
+pub extend PlainTime with ToJson::{to_json}
+
+///|
+#deprecated
+pub extend PlainTime with FromJson::{from_json}

@@ -14,365 +14,465 @@
 
 ///|
 /// A newtype wrapper provide path operation methods.
-pub(all) struct Path(String) derive(Eq)
+#derive(Eq, Debug)
+pub(all) struct Path(String)
 
 ///|
-pub impl Show for Path with output(path, logger) {
+fn is_win_sep(ch : Char) -> Bool {
+  ch == '\\' || ch == '/'
+}
+
+///|
+fn last_win_sep(path : StringView) -> Int32? {
+  match (path.rev_find("/"), path.rev_find("\\")) {
+    (None, None) => None
+    (Some(idx), None) | (None, Some(idx)) => Some(idx)
+    (Some(lidx), Some(ridx)) => Some(@cmp.maximum(lidx, ridx))
+  }
+}
+
+///|
+fn is_drive_relative(path : String) -> Bool {
+  start_with_win_drive(path) && (path.length() == 2 || !is_win_sep_at(path, 2))
+}
+
+///|
+/// Resolves the current directory of a drive-relative path, following
+/// `GetFullPathNameW`: a drive-relative path such as `C:main.mbt` is relative
+/// to the current directory of drive `C`, not to the process current
+/// directory.
+///
+/// Windows stores the per-drive current directory in a hidden environment
+/// variable named `=<L>:` (e.g. `=C:`), which a process inherits and updates
+/// as the drive's current directory changes. When the variable is absent
+/// (e.g. set by another process, or constructed by `SetCurrentDirectory`
+/// semantics without one), `fallback_cwd` is used instead.
+///
+/// See [The Old New Thing: What are these environment variables like
+/// =C:?](https://devblogs.microsoft.com/oldnewthing/20100412-00/?p=14313)
+fn current_dir_for_drive_with_cwd(
+  device : StringView,
+  fallback_cwd : String,
+) -> String {
+  let device = device.to_owned()
+  let cwd = @env.get_env_var("=\{device}").unwrap_or(fallback_cwd)
+  if start_with_win_drive(cwd) &&
+    !cwd[0:2].equal_ignore_ascii_case(device) &&
+    cwd.length() > 2 &&
+    is_win_sep_at(cwd, 2) {
+    "\{device}\\"
+  } else if !start_with_win_drive(cwd) &&
+    cwd.length() > 0 &&
+    is_win_sep_at(cwd, 0) {
+    "\{device}\{cwd}"
+  } else if !start_with_win_drive(cwd) {
+    "\{device}\\\{cwd}"
+  } else {
+    cwd
+  }
+}
+
+///|
+pub impl Show for Path with fn output(path, logger) {
   logger.write_object(path.0)
 }
 
 ///|
-pub impl Show for Path with to_string(path) {
+pub impl Show for Path with fn to_string(path) {
   path.0
 }
 
 ///|
 /// Returns the last path component of the given path.
 ///
-/// property: `@path.join(@path.dirname(path), @path.basename(path)) == path`
-/// 
-/// Warning: basename function not respect this POSIX standard, but consistent with Python `os.path` module.
-/// 
+/// This follows Node `path.win32.basename`: both `/` and `\` are separators,
+/// trailing separators are ignored, and root-only paths return an empty name.
+///
 /// ```moonbit check
 /// test {
-///   let path : Path = "usr\\local\\bin"
-///   inspect(path.basename(), content="bin")
+///   let path : @win32.Path = "usr\\local\\"
+///   inspect(path.basename(), content="local")
 /// }
 /// ```
 pub fn Path::basename(path : Path) -> StringView {
-  let prefix = path.prefix()
-  let rest = path.0.view(start_offset=prefix.length())
-  match rest.rev_find("\\") {
-    None => rest
-    Some(idx) if idx >= rest.length() => ""
-    Some(idx) => rest[idx + 1:]
+  // strip win drive
+  let mut path = path.0[:]
+  if start_with_win_drive(path) {
+    path = path[2:]
+  }
+  // strip all trailing separator
+  let path = path.trim_end(chars="/\\")
+  // return content after last separator
+  match last_win_sep(path) {
+    None => path
+    Some(idx) => path[idx + 1:]
   }
 }
 
 ///|
-/// Returns path without its last path component and trailing backslashes.
-/// 
-/// property: `@path.join(@path.dirname(path), @path.basename(path)) == path`
-/// 
-/// Warning: basename function not respect this POSIX standard, but consistent with Python `os.path` module.
-/// 
+/// Returns the directory portion of the given path.
+///
+/// This follows Node `path.win32.dirname`: both separators are recognized and
+/// the returned directory preserves the original separator spelling.
+///
 /// ```moonbit check
 /// test {
-///   let path : Path = "usr\\local\\bin"
-///   inspect(path.dirname(), content="usr\\local")
+///   let path : @win32.Path = "usr\\local\\"
+///   inspect(path.dirname(), content="usr")
 /// }
 /// ```
 pub fn Path::dirname(path : Path) -> Path {
-  let prefix = path.prefix()
-  let rest = path.0.view(start_offset=prefix.length())
-  let last_slash_pos = rest.rev_find("\\")
-  match last_slash_pos {
-    None => prefix.to_owned()
-    Some(idx) => {
-      let dirname_with_trailing_slashes = rest[0:idx]
-      let dirname_trim_end = dirname_with_trailing_slashes.trim_end(
-        char_set="\\",
-      )
-      if dirname_trim_end.is_empty() {
-        path.0
-        .view(
-          start_offset=0,
-          end_offset=prefix.length() + dirname_with_trailing_slashes.length(),
-        )
-        .to_owned()
-      } else {
-        path.0
-        .view(
-          start_offset=0,
-          end_offset=prefix.length() + dirname_trim_end.length(),
-        )
-        .to_owned()
-      }
+  let raw = path.0
+  guard !raw.is_empty() else { "." }
+  let root_end = WinPath::parse(raw).root_end
+  guard root_end < raw.length() else { raw }
+  let mut path = raw[:]
+  // strip all trailing separator outside the root
+  while path.length() > root_end &&
+        path is [.. rest, last_char] &&
+        is_win_sep(last_char) {
+    path = rest
+  }
+  if path.length() <= root_end {
+    raw[0:root_end].to_owned()
+  } else {
+    match last_win_sep(path) {
+      None => if root_end > 0 { raw[0:root_end].to_owned() } else { "." }
+      Some(idx) =>
+        if idx < root_end {
+          raw[0:root_end].to_owned()
+        } else {
+          raw[0:idx].to_owned()
+        }
     }
   }
 }
 
 ///|
-test {
-  let path : Path = "\\\\\\"
-  inspect(path.prefix(), content="\\\\\\")
-  // inspect(path.0.view)
-}
-
-///|
-/// Returns the string of the basename after the last `.` delimiter.
-/// 
+/// Returns the extension of the last path component.
+///
+/// This follows Node `path.win32.extname` dotfile rules.
+///
 /// ```moonbit check
 /// test {
-///   let path : Path = "archive.tar.gz"
+///   let path : @win32.Path = "archive.tar.gz"
 ///   inspect(path.extname(), content=".gz")
 /// }
 /// ```
 pub fn Path::extname(path : Path) -> StringView {
   let basename = Path::basename(path)
+  if basename == "." || basename == ".." {
+    return ""
+  }
   match basename.rev_find(".") {
-    None => ""
+    None | Some(0) => ""
     Some(idx) => basename[idx:]
   }
 }
 
 ///|
 /// Returns whether the given path is absolute.
-/// 
+///
 /// edge cases: when path is empty, return false
-/// 
+///
 /// ```moonbit check
 /// test {
-///   let path1 : Path = "C:\\Program Files\\App"
-///   let path2 : Path = "Program Files\\App"
+///   let path1 : @win32.Path = "C:\\Program Files\\App"
+///   let path2 : @win32.Path = "Program Files\\App"
 ///   json_inspect(path1.is_absolute(), content=true)
 ///   json_inspect(path2.is_absolute(), content=false)
 /// }
 /// ```
 pub fn Path::is_absolute(path : Path) -> Bool {
-  let path = path.0
-  lexmatch path with longest {
-    ("\\\\\?\\" ("[^\\]+" as _symlink) "(\\)+", _rest) => true
-    (
-      "\\\\\?UNC\\"
-      ("[^\\]+" as _hostname)
-      "\\"
-      ("[^\\]+" as _shared_folder)
-      "(\\)+",
-      _rest
-    ) => true
-    (
-      "\\\\"
-      ("[^\\]+" as _hostname)
-      "\\"
-      ("[^\\]+" as _shared_folder)
-      "(\\)+",
-      _rest
-    ) => true
-    ("\\\\\?\\Volume[{]" ("[^}]+" as _guid) "[}]", _rest) => true
-    ("\\\\\.\\" ("[^\\]+" as _device) "(\\)+", _rest) => true
-    ("\\\\\?\\" ("[a-zA-Z]" as _letter) ":(\\)+", _rest) => true
-    ("\\", _rest) => true
-    (("[a-zA-Z]" as _letter) ":(\\)+", _rest) => true
-    (("[a-zA-Z]" as _letter) ":", _rest) => false
-    ("[^a-zA-Z\\][^:][^\\]+(\\)+", _rest) => true
+  match WinPath::parse(path.0).prefix {
+    Root | VerbatimRoot | DeviceRoot | UNC(_) | VolumeLetterRoot(_) => true
     _ => false
   }
 }
 
 ///|
-fn Path::prefix(path : Path) -> StringView {
-  let path = path.0
-  lexmatch path with longest {
-    (("\\\\\?\\" ("[^\\]+" as _symlink) "(\\)+") as prefix, _rest) => prefix
-    (
-      (
-        "\\\\\?UNC\\"
-        ("[^\\]+" as _hostname)
-        "\\"
-        ("[^\\]+" as _shared_folder)
-        "(\\)+"
-      ) as prefix,
-      _rest
-    ) => prefix
-    (
-      ("\\\\" ("[^\\]+" as _hostname) "\\" ("[^\\]+" as _shared_folder) "(\\)*") as prefix,
-      _rest
-    ) => prefix
-    (("\\\\\?\\Volume[{]" ("[^}]+" as _guid) "[}]") as prefix, _rest) => prefix
-    (("\\\\\.\\" ("[^\\]+" as _device) "(\\)+") as prefix, _rest) => prefix
-    (("\\\\\?\\" ("[a-zA-Z]" as _letter) ":(\\)+") as prefix, _rest) => prefix
-    ("\\+" as prefix, _rest) => prefix
-    ((("[a-zA-Z]" as _letter) ":(\\)+") as prefix, _rest) => prefix
-    ((("[a-zA-Z]" as _letter) ":") as prefix, _rest) => prefix
-    ("[^a-zA-Z\\][^:][^\\]+(\\)+" as prefix, _rest) => prefix
-    _ => ""
-  }
-}
-
-///|
-fn join_rest(lhs : StringView, rhs : StringView) -> StringView? {
-  lexmatch rhs with longest {
-    ("\\\\\?\\" ("[^\\]+" as _symlink) "(\\)+", _rest) => None
-    (
-      "\\\\\?UNC\\"
-      ("[^\\]+" as _hostname)
-      "\\"
-      ("[^\\]+" as _shared_folder)
-      "(\\)+",
-      _rest
-    ) => None
-    (
-      "\\\\"
-      ("[^\\]+" as _hostname)
-      "\\"
-      ("[^\\]+" as _shared_folder)
-      "(\\)+",
-      _rest
-    ) => None
-    ("\\\\\?\\Volume[{]" ("[^}]+" as _guid) "[}]", _rest) => None
-    ("\\\\\.\\" ("[^\\]+" as _device) "(\\)+", _rest) => None
-    ("\\\\\?\\" ("[a-zA-Z]" as _letter) ":(\\)+", _rest) => None
-    ("\\", _rest) => None
-    (("[a-zA-Z]" as _letter) ":(\\)+", _rest) => None
-    (("[a-zA-Z]" as rhs_letter) ":", rhs_rest) =>
-      lexmatch lhs with longest {
-        (("[a-zA-Z]" as lhs_letter) ":", _rest) =>
-          if lhs_letter == rhs_letter {
-            Some(rhs_rest)
-          } else {
-            None
-          }
-        _ => None
-      }
-    ("[^a-zA-Z\\][^:][^\\]+(\\)+", _rest) => None
-    rhs_rest => Some(rhs_rest)
-  }
-}
-
-///|
-/// 1. string concatenation with OS platform specific path separator
-/// 2. if rhs is absolute or on a different drive, return rhs
-/// 
+/// Returns the root of the given path, following Node `path.win32.parse().root`.
+///
+/// The root keeps the input's separator spelling and includes the trailing
+/// separator for rooted paths (e.g. `C:\`, `\\server\share\`, `\\?\C:\`).
+/// A path without a root returns an empty string.
+///
 /// edge cases:
-///  1. when lhs and rhs both are empty, return empty string
-///  2. ignore empty string
-/// 
+///   1. when path is empty or relative, return `""`
+///   2. bare `\\` and UNC host without share return `\`, following Node
+///
 /// ```moonbit check
 /// test {
-///   let path1 : Path = "C::\\Program Files"
-///   let path2 : Path = "App"
+///   let path : @win32.Path = "C:\\foo\\bar"
+///   inspect(path.root(), content="C:\\")
+///   let path : @win32.Path = "\\\\server\\share\\file"
+///   inspect(path.root(), content="\\\\server\\share\\")
+/// }
+/// ```
+pub fn Path::root(path : Path) -> StringView {
+  path.0[:WinPath::parse(path.0).root_end]
+}
+
+///|
+/// Concatenates two path strings with `\`, then normalizes the result.
+///
+/// Absolute right-hand paths and different-drive paths do not override `lhs`.
+///
+/// ```moonbit check
+/// test {
+///   let path1 : @win32.Path = "C::\\Program Files"
+///   let path2 : @win32.Path = "App"
 ///   inspect(path1.join(path2), content="C::\\Program Files\\App")
 /// }
 /// ```
 pub fn Path::join(lhs : Path, rhs : Path) -> Path {
   let lhs = lhs.0
   let rhs = rhs.0
-  // ignore empty string
-  if lhs.is_empty() {
-    return rhs
-  }
-  // ignore empty string
-  if rhs.is_empty() {
-    return lhs
-  }
-  match join_rest(lhs, rhs) {
-    None => rhs
-    Some(rhs) =>
-      match lhs {
-        [] => rhs.to_owned()
-        [.., '\\'] as all => {
-          let builder = StringBuilder::new()
-          builder.write_stringview(all)
-          builder.write_stringview(rhs)
-          builder.to_string()
-        }
-        without_tailing_slashes => {
-          let builder = StringBuilder::new()
-          builder.write_stringview(without_tailing_slashes)
-          builder.write_char('\\')
-          builder.write_stringview(rhs)
-          builder.to_string()
-        }
-      }
-  }
+  guard !lhs.is_empty() || !rhs.is_empty() else { "." }
+  guard !lhs.is_empty() else { Path::normalize(rhs) }
+  guard !rhs.is_empty() else { Path::normalize(lhs) }
+  Path::normalize(lhs + "\\" + rhs)
 }
 
 ///|
 /// 1. resolve `.` by directly removing it
 /// 2. resolve `..` by removing the preceding path component if exists, otherwise keep it.
-/// 3. remove redundant backslashes 
+/// 3. remove redundant backslashes
 /// 4. preserve trailing slash or backslash
-/// 
+///
 /// edge cases:
-///   1. when path is empty, return empty string
-/// 
+///   1. when path is empty, return `.`
+///
 /// ```moonbit check
 /// test {
-///   let path : Path = "C:\\usr\\\\local\\..\\bin\\"
-///   inspect(path.normalize(), content="C:\\usr\\bin")
+///   let path : @win32.Path = "C:\\usr\\\\local\\..\\bin\\"
+///   inspect(path.normalize(), content="C:\\usr\\bin\\")
+///
+///   let rooted_path : @win32.Path = "/usr//local/../bin/"
+///   inspect(rooted_path.normalize(), content="\\usr\\bin\\")
 /// }
 /// ```
 pub fn Path::normalize(path : Path) -> Path {
-  let path = path.0
-  // if failed to normalize, return the original path
-  WinPath::parse(path).to_string() catch {
-    _ => path
+  let raw = path.0
+  let parsed = WinPath::parse(raw)
+  let normalized = Show::to_string(parsed)
+  if needs_normalize_drive_guard(raw, normalized, parsed) {
+    ".\\\{normalized}"
+  } else {
+    normalized
   }
 }
 
 ///|
-/// Return the `to` relative path when `from` is the current working directory.
-/// 
-/// property: `@path.join(from,@path.relative(from,to)) == @path.normalize(to)`
-/// 
-/// edge cases: 
-///  1. when `@path.normalize(from) == @path.normalize(to)`, return empty string
-///  2. when `from` and `to` have different prefixes, return empty string
-/// 
+fn needs_normalize_drive_guard(
+  raw : String,
+  normalized : String,
+  parsed : WinPath,
+) -> Bool {
+  guard parsed.prefix is None && raw.contains_char(':') else { return false }
+  if start_with_win_drive(normalized) {
+    return true
+  }
+  for i in 0..<raw.length() {
+    guard raw.get_char(i) == Some(':') &&
+      (i == raw.length() - 1 || is_win_sep_at(raw, i + 1)) else {
+      continue
+    }
+    return true
+  }
+  false
+}
+
+///|
+fn is_regular_win_root(path : WinPath) -> Bool {
+  guard path.components.is_empty() else { false }
+  match path.prefix {
+    Root | VolumeLetterRoot(_) | UNC(_) => true
+    _ => false
+  }
+}
+
+///|
+fn trim_resolved_trailing_separators(path : Path) -> Path {
+  let parsed = WinPath::parse(path.0)
+  guard !is_regular_win_root(parsed) else { path }
+  let mut raw = path.0[:]
+  while raw is [.. rest, last_char] && is_win_sep(last_char) && !rest.is_empty() {
+    raw = rest
+  }
+  Path(raw.to_owned())
+}
+
+///|
+/// Returns the relative path from `base` to `path`.
+///
+/// property: joining `base` with the returned relative path yields
+/// `@path.resolve(path)`.
+///
+/// edge cases:
+///  1. when `@path.resolve(base) == @path.resolve(path)`, return empty string
+///  2. when the resolved paths have no common root boundary, return the resolved target path
+///
 /// Warning: cwd is already resolve symbolic link and normalized, but path doesn't.
-/// 
+///
 /// ```moonbit check
 /// test {
-///   let path : Path = "C:\\Users\\Alice\\Documents\\Project"
-///   let base : Path = "C:\\Users\\Alice"
+///   let path : @win32.Path = "C:\\Users\\Alice\\Documents\\Project"
+///   let base : @win32.Path = "C:\\Users\\Alice"
 ///   inspect(path.relative(base~), content="Documents\\Project")
+///
+///   let base : @win32.Path = "/usr/local/bin"
+///   let path : @win32.Path = "/usr/local/share/doc"
+///   inspect(path.relative(base~), content="..\\share\\doc")
 /// }
 /// ```
 pub fn Path::relative(path : Path, base~ : Path) -> Path {
-  let cwd = @env.current_dir().unwrap()
-  let from = try! WinPath::parse(Path::join(cwd, base).0)
-  let to = try! WinPath::parse(Path::join(cwd, path).0)
-  if from.prefix == to.prefix {
-    let mut cnt = 0
-    // remove the common path component prefix
-    for left = from.components[:], right = to.components[:] {
-      match (left, right) {
-        ([x, .. xs], [y, .. ys]) if x == y => {
-          cnt += 1
-          continue xs, ys
-        }
-        _ => break
+  let resolved_from = Path::resolve(base)
+  let resolved_to = Path::resolve(path)
+  relative_resolved_paths(resolved_from.0, resolved_to.0)
+}
+
+///|
+fn win_string_equal_ignore_case(left : StringView, right : StringView) -> Bool {
+  let mut li = 0
+  let mut ri = 0
+  while left.get_char(li) is Some(l) && right.get_char(ri) is Some(r) {
+    guard @unicode.to_lowercase(l) == @unicode.to_lowercase(r) else {
+      return false
+    }
+    li += l.utf16_len()
+    ri += r.utf16_len()
+  }
+  left.get_char(li) is None && right.get_char(ri) is None
+}
+
+///|
+fn split_win_parts(path : StringView) -> Array[StringView] {
+  let parts : Array[StringView] = []
+  let mut start = 0
+  let mut i = 0
+  while path.get_char(i) is Some(ch) {
+    if is_win_sep(ch) {
+      if start < i {
+        parts.push(path[start:i])
       }
+      i = skip_win_separators(path, i)
+      start = i
+    } else {
+      i += ch.utf16_len()
     }
-    let components : Array[StringView] = []
-    let goto_parent_cnt = from.components.length() - cnt
-    for _ in 0..<goto_parent_cnt {
-      components.push("..")
+  }
+  if start < i {
+    parts.push(path[start:i])
+  }
+  parts
+}
+
+///|
+fn relative_resolved_paths(from_orig : String, to_orig : String) -> Path {
+  if from_orig == to_orig || win_string_equal_ignore_case(from_orig, to_orig) {
+    return ""
+  }
+  let from_parts = split_win_parts(from_orig)
+  let to_parts = split_win_parts(to_orig)
+  if from_parts.is_empty() ||
+    to_parts.is_empty() ||
+    !win_string_equal_ignore_case(from_parts[0], to_parts[0]) {
+    return to_orig
+  }
+  let mut common = 0
+  let limit = @cmp.minimum(from_parts.length(), to_parts.length())
+  while common < limit &&
+        win_string_equal_ignore_case(from_parts[common], to_parts[common]) {
+    common += 1
+  }
+  let components : Array[StringView] = [
+    ..(Array::make(from_parts.length() - common, "..") : Array[StringView]),
+    ..to_parts[common:],
+  ]
+  guard !components.is_empty() else { "" }
+  let builder = StringBuilder()
+  for i in 0..<components.length() {
+    if i > 0 {
+      builder.write_char('\\')
     }
-    let rest_path = to.components[cnt:]
-    for comp in rest_path {
-      components.push(comp)
-    }
-    let path = WinPath::{ prefix: None, components }
-    path.to_string()
-  } else {
-    ""
+    builder.write_stringview(components[i])
+  }
+  builder.to_string()
+}
+
+///|
+/// 1. if path is fully rooted (drive root, UNC, verbatim, or device root),
+///    normalize it and remove trailing separators except regular roots.
+/// 2. if path is drive-less rooted, resolve it against the current drive or
+///    UNC share when cwd provides one, then normalize it and remove trailing
+///    separators except regular roots.
+/// 3. if path is drive-relative, resolve it against that drive's current directory
+///    (read from the `=<L>:` environment variable, following `GetFullPathNameW`),
+///    then normalize it and remove trailing separators except regular roots.
+/// 4. if path is otherwise relative, join current working directory and path,
+///    then normalize it and remove trailing separators except regular roots.
+///
+/// Warning: cwd is already resolve symbolic link and normalized, but path doesn't.
+pub fn Path::resolve(path : Path) -> Path {
+  resolve_with_cwd(path, @env.current_dir().unwrap())
+}
+
+///|
+fn cwd_device_for_drive_less_rooted_path(cwd : String) -> String? {
+  match WinPath::parse(cwd).prefix {
+    VolumeLetterRoot(_) => Some(cwd[0:2].to_owned())
+    UNC(hostname~, shared_folder~) => Some("\\\\\{hostname}\\\{shared_folder}")
+    _ => None
   }
 }
 
 ///|
-/// 1. if path is absolute, return path normalized.
-/// 2. if path is relative, join current working directory and path, and then normalize it.
-///
-/// Warning: cwd is already resolve symbolic link and normalized, but path doesn't.
-/// 
-/// ```moonbit skip nocheck
-/// let path : Path = "Documents\\Project"
-/// inspect(path.resolve(), content="C:\\your\\current_working_directory\\Documents\\Project")
-/// ```
-pub fn Path::resolve(path : Path) -> Path {
-  if Path::is_absolute(path) {
-    Path::normalize(path)
-  } else {
-    Path::join(@env.current_dir().unwrap(), path) |> Path::normalize
+fn resolve_with_cwd(path : Path, cwd : String) -> Path {
+  let raw_path = path.0
+  let parsed = WinPath::parse(raw_path)
+  let resolved = match parsed.prefix {
+    Root =>
+      match cwd_device_for_drive_less_rooted_path(cwd) {
+        Some(device) => Path::normalize("\{device}\{raw_path}")
+        None => Path::normalize(path)
+      }
+    VolumeLetterRoot(_) | UNC(_) | VerbatimRoot | DeviceRoot =>
+      Path::normalize(path)
+    _ =>
+      if is_drive_relative(raw_path) {
+        let base = Path::normalize(
+          current_dir_for_drive_with_cwd(raw_path[0:2], cwd),
+        )
+        let tail = raw_path[2:]
+        if tail.is_empty() {
+          base
+        } else {
+          Path::join(base, tail.to_owned())
+        }
+      } else {
+        Path::join(cwd, path)
+      }
   }
+  trim_resolved_trailing_separators(resolved)
 }
 
 ///|
 /// OS platform specific path delimiter for environment variables. e.g., PATH
-pub let delimiter : Char = if true { ';' } else { ':' }
+pub let delimiter : Char = ';'
 
 ///|
 /// OS platform specific path component separator.
-pub let sep : Char = if true { '\\' } else { '/' }
+pub let sep : Char = '\\'
+
+///|
+#deprecated
+pub extend Path with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend Path with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend Path with Show::{to_string, output}

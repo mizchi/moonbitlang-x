@@ -14,18 +14,19 @@
 
 ///|
 /// An amount of time with nanosecond precision.
+#derive(Eq, Compare, Debug)
 struct Duration {
   secs : Int64
-  nanos : Int
-} derive(Eq, Compare)
+  nanos : Int32
+}
 
 ///|
 /// Creates a Duration from hours, minutes, seconds and nanoseconds.
 pub fn Duration::of(
-  hours? : Int64 = 0L,
-  minutes? : Int64 = 0L,
-  seconds? : Int64 = 0L,
-  nanoseconds? : Int64 = 0L,
+  hours~ : Int64 = 0L,
+  minutes~ : Int64 = 0L,
+  seconds~ : Int64 = 0L,
+  nanoseconds~ : Int64 = 0L,
 ) -> Duration raise Error {
   let hours_sec = checked_mul_int64(hours, seconds_per_hour)
   let minutes_sec = checked_mul_int64(minutes, seconds_per_minute)
@@ -33,35 +34,49 @@ pub fn Duration::of(
     checked_add_int64(hours_sec, minutes_sec),
     seconds,
   )
-  let nanos = (nanoseconds % nanoseconds_per_second).to_int()
-  secs += nanoseconds / nanoseconds_per_second
-  { secs, nanos }
+  let mut nanos = nanoseconds % nanoseconds_per_second
+  secs = checked_add_int64(secs, nanoseconds / nanoseconds_per_second)
+  // Normalize into the canonical form (0 <= nanos < one second), so that
+  // equal durations always have equal representations (#267, #269).
+  if nanos < 0L {
+    secs = checked_add_int64(secs, -1L)
+    nanos += nanoseconds_per_second
+  }
+  { secs, nanos: nanos.to_int(), }
 }
 
 ///|
-fn create(secs : Int64, nanos : Int) -> Duration raise Error {
+fn create(secs : Int64, nanos : Int32) -> Duration raise Error {
   if nanos < min_nanosecond || nanos > max_nanosecond {
     fail(invalid_duration_err)
   }
-  { secs, nanos }
+  { secs, nanos, }
 }
 
 ///|
 /// Returns a zero length duration.
 pub fn Duration::zero() -> Duration {
-  { secs: 0L, nanos: 0 }
+  { secs: 0L, nanos: 0, }
 }
 
 ///|
 /// Parses a ISO 8601 format string like `PT[n]H[n]M[n].[n]S`.
+#deprecated("Use `Duration::from_str` instead")
 pub fn Duration::from_string(str : String) -> Duration raise Error {
-  guard str is [.. "PT", ..] else { fail(invalid_duration_err) }
+  Duration::parse_str(str)
+}
+
+///|
+fn Duration::parse_str(str : StringView) -> Duration raise Error {
+  guard str is [.. "PT", ..] && str.length() > 2 else {
+    fail(invalid_duration_err)
+  }
   let mut hours = 0L
   let mut minutes = 0L
   let mut seconds = 0L
   let mut nanoseconds = 0L
-  let buf = StringBuilder::new(size_hint=0)
-  for i = 2; i < str.length(); i = i + 1 {
+  let buf = StringBuilder(capacity=0)
+  for i in 2..<str.length() {
     match str.code_unit_at(i) {
       '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '.' | '-' =>
         buf.write_char(str.code_unit_at(i).unsafe_to_char())
@@ -75,28 +90,47 @@ pub fn Duration::from_string(str : String) -> Duration raise Error {
       }
       'S' => {
         let s = buf.to_string()
-        let splits = split(s, '.')
-        if splits.is_empty() || splits.length() > 2 {
+        buf.reset()
+        if s.is_empty() {
           fail(invalid_duration_err)
         }
-        if splits.length() > 0 && splits[0] != "" {
-          let secs_str = splits[0]
+        let splits = s.split(".")
+        let secs_str = match splits.next() {
+          Some(part) => part
+          None => fail(invalid_duration_err)
+        }
+        let nanos_str = splits.next()
+        match splits.next() {
+          Some(_) => fail(invalid_duration_err)
+          None => ()
+        }
+        if !secs_str.is_empty() {
           seconds = @string.from_str(secs_str)
         }
-        if splits.length() > 1 && splits[1] != "" {
-          let mut nanos_str = splits[1]
-          nanos_str = add_suffix_zero(nanos_str, 9)
-          if seconds < 0L {
-            nanos_str = "-" + nanos_str
+        match nanos_str {
+          Some(nanos) if !nanos.is_empty() => {
+            let mut nanos_str = add_suffix_zero(nanos, 9)
+            if seconds < 0L {
+              nanos_str = "-" + nanos_str
+            }
+            nanoseconds = @string.from_str(nanos_str)
           }
-          nanoseconds = @string.from_str(nanos_str)
+          _ => ()
         }
         break
       }
       _ => fail(invalid_duration_err)
     }
   }
+  if !buf.is_empty() {
+    fail(invalid_duration_err)
+  }
   Duration::of(hours~, minutes~, seconds~, nanoseconds~)
+}
+
+///|
+pub impl @string.FromStr for Duration with fn from_str(str) {
+  Duration::parse_str(str)
 }
 
 ///|
@@ -105,7 +139,7 @@ pub fn Duration::to_string(self : Duration) -> String {
   if self.is_zero() {
     return "PT0S"
   }
-  let buf = StringBuilder::new(size_hint=0)
+  let buf = StringBuilder(capacity=0)
   buf.write_string("PT")
   let total_secs = self.secs
   let hours = total_secs / seconds_per_hour
@@ -137,7 +171,7 @@ pub fn Duration::to_string(self : Duration) -> String {
 }
 
 ///|
-pub impl Show for Duration with output(self : Duration, logger : &Logger) -> Unit {
+pub impl Show for Duration with fn output(self : Duration, logger : &Logger) -> Unit {
   logger.write_string(self.to_string())
 }
 
@@ -149,7 +183,7 @@ pub fn Duration::seconds(self : Duration) -> Int64 {
 
 ///|
 /// Returns the number of nanoseconds in this duration.
-pub fn Duration::nanoseconds(self : Duration) -> Int {
+pub fn Duration::nanoseconds(self : Duration) -> Int32 {
   self.nanos
 }
 
@@ -223,8 +257,8 @@ pub fn Duration::add_nanoseconds(
     self.secs,
     nanoseconds / nanoseconds_per_second,
   )
-  let nanoseconds = nanoseconds % nanoseconds_per_second
-  Duration::of(seconds~, nanoseconds~)
+  let nanos = self.nanos.to_int64() + nanoseconds % nanoseconds_per_second
+  Duration::of(seconds~, nanoseconds=nanos)
 }
 
 ///|
@@ -237,8 +271,19 @@ pub fn Duration::add_duration(
     return self
   }
   let mut nanos = self.nanos.to_int64() + other.nanos.to_int64()
-  let mut secs = checked_add_int64(self.secs, other.secs)
-  secs = checked_add_int64(secs, nanos / nanoseconds_per_second)
+  let carry = nanos / nanoseconds_per_second
+  // self.secs + other.secs alone can overflow while the exact sum stays
+  // representable: both negative wrapping to MAX_VALUE (sum MIN_VALUE - 1)
+  // is pulled back to MIN_VALUE by the carry.
+  let rescues_to_min = self.secs < 0L &&
+    other.secs < 0L &&
+    carry == 1L &&
+    self.secs + other.secs == @int64.MAX_VALUE
+  let mut secs = if rescues_to_min {
+    @int64.MIN_VALUE
+  } else {
+    checked_add_int64(checked_add_int64(self.secs, other.secs), carry)
+  }
   nanos = nanos % nanoseconds_per_second
   if nanos < 0L {
     secs -= 1L
@@ -261,14 +306,14 @@ pub fn Duration::with_seconds(self : Duration, seconds : Int64) -> Duration {
   if seconds == self.secs {
     return self
   }
-  { secs: seconds, nanos: self.nanos }
+  { secs: seconds, nanos: self.nanos, }
 }
 
 ///|
 /// Returns a new duration with the specified nanosecond of second.
 pub fn Duration::with_nanoseconds(
   self : Duration,
-  nanoseconds : Int,
+  nanoseconds : Int32,
 ) -> Duration raise Error {
   if nanoseconds == self.nanos {
     return self
@@ -281,3 +326,23 @@ pub fn Duration::with_nanoseconds(
 pub fn Duration::to_nanoseconds(self : Duration) -> Int64 {
   self.secs * nanoseconds_per_second + self.nanos.to_int64()
 }
+
+///|
+#deprecated
+pub extend Duration with Eq::{not_equal, equal}
+
+///|
+#deprecated
+pub extend Duration with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+
+///|
+#deprecated
+pub extend Duration with Debug::{to_repr}
+
+///|
+#deprecated
+pub extend Duration with @string.FromStr::{from_str}
+
+///|
+#deprecated
+pub extend Duration with Show::{output}

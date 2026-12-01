@@ -20,27 +20,50 @@ test "of" {
     @time.PlainTime::of(23, 59, 59, 999_999_999),
     content="23:59:59.999999999",
   )
-  assert_true((try? @time.PlainTime::of(24, 0, 0, 1)) is Err(_))
-  assert_true((try? @time.PlainTime::of(-1, 0, 0, 0)) is Err(_))
+  @test.assert_raise(() => @time.PlainTime::of(24, 0, 0, 1))
+  @test.assert_raise(() => @time.PlainTime::of(-1, 0, 0, 0))
 }
 
 ///|
-test "from_string" {
-  inspect(@time.PlainTime::from_string("00:00"), content="00:00:00")
-  inspect(@time.PlainTime::from_string("23:59"), content="23:59:00")
-  inspect(@time.PlainTime::from_string("24:00"), content="24:00:00")
-  inspect(@time.PlainTime::from_string("23:59:59"), content="23:59:59")
-  inspect(@time.PlainTime::from_string("01:00:00.123"), content="01:00:00.123")
+test "from_str" {
   inspect(
-    @time.PlainTime::from_string("01:00:00.0000123"),
+    (@string.FromStr::from_str("00:00") : @time.PlainTime),
+    content="00:00:00",
+  )
+  inspect(
+    (@string.FromStr::from_str("23:59") : @time.PlainTime),
+    content="23:59:00",
+  )
+  inspect(
+    (@string.FromStr::from_str("24:00") : @time.PlainTime),
+    content="24:00:00",
+  )
+  inspect(
+    (@string.FromStr::from_str("23:59:59") : @time.PlainTime),
+    content="23:59:59",
+  )
+  inspect(
+    (@string.FromStr::from_str("01:00:00.123") : @time.PlainTime),
+    content="01:00:00.123",
+  )
+  inspect(
+    (@string.FromStr::from_str("01:00:00.0000123") : @time.PlainTime),
     content="01:00:00.0000123",
   )
-  assert_true((try? @time.PlainTime::from_string("1:00")) is Err(_))
-  assert_true((try? @time.PlainTime::from_string("10:0")) is Err(_))
-  assert_true((try? @time.PlainTime::from_string("100000")) is Err(_))
-  assert_true((try? @time.PlainTime::from_string("123:00:00")) is Err(_))
-  assert_true((try? @time.PlainTime::from_string("10:00:00.123zzz")) is Err(_))
-  assert_true((try? @time.PlainTime::from_string("z1:00:00")) is Err(_))
+  @test.assert_raise(() => (@string.FromStr::from_str("1:00") : @time.PlainTime))
+  @test.assert_raise(() => (@string.FromStr::from_str("10:0") : @time.PlainTime))
+  @test.assert_raise(() => {
+    (@string.FromStr::from_str("100000") : @time.PlainTime)
+  })
+  @test.assert_raise(() => {
+    (@string.FromStr::from_str("123:00:00") : @time.PlainTime)
+  })
+  @test.assert_raise(() => {
+    (@string.FromStr::from_str("10:00:00.123zzz") : @time.PlainTime)
+  })
+  @test.assert_raise(() => {
+    (@string.FromStr::from_str("z1:00:00") : @time.PlainTime)
+  })
 }
 
 ///|
@@ -78,8 +101,8 @@ test "from_second_of_day" {
   inspect(@time.PlainTime::from_second_of_day(86400), content="24:00:00")
   inspect(@time.PlainTime::from_second_of_day(45030), content="12:30:30")
   inspect(@time.PlainTime::from_second_of_day(12345), content="03:25:45")
-  assert_true((try? @time.PlainTime::from_second_of_day(-1)) is Err(_))
-  assert_true((try? @time.PlainTime::from_second_of_day(86401)) is Err(_))
+  @test.assert_raise(() => @time.PlainTime::from_second_of_day(-1))
+  @test.assert_raise(() => @time.PlainTime::from_second_of_day(86401))
 }
 
 ///|
@@ -93,10 +116,10 @@ test "from_nanosecond_of_day" {
     @time.PlainTime::from_nanosecond_of_day(45030123456789L),
     content="12:30:30.123456789",
   )
-  assert_true((try? @time.PlainTime::from_nanosecond_of_day(-1L)) is Err(_))
-  assert_true(
-    (try? @time.PlainTime::from_nanosecond_of_day(86400000000001L)) is Err(_),
-  )
+  @test.assert_raise(() => @time.PlainTime::from_nanosecond_of_day(-1L))
+  @test.assert_raise(() => {
+    @time.PlainTime::from_nanosecond_of_day(86400000000001L)
+  })
 }
 
 ///|
@@ -125,6 +148,7 @@ test "add_hours" {
   inspect(time.add_hours(40L), content="02:00:00")
   inspect(time.add_hours(@int64.MIN_VALUE), content="02:00:00")
   inspect(time.add_hours(@int64.MAX_VALUE), content="17:00:00")
+  inspect(@time.PlainTime::of(0, 0, 0, 0).add_hours(-1L), content="23:00:00")
 }
 
 ///|
@@ -172,15 +196,9 @@ test "with_hour" {
     @time.PlainTime::of(1, 20, 30, 400).with_hour(0),
     content="00:20:30.0000004",
   )
-  assert_true(
-    (try? @time.PlainTime::of(1, 20, 30, 400).with_hour(-1)) is Err(_),
-  )
-  assert_true(
-    (try? @time.PlainTime::of(1, 20, 30, 400).with_hour(24)) is Err(_),
-  )
-  assert_true(
-    (try? @time.PlainTime::of(1, 20, 30, 400).with_hour(25)) is Err(_),
-  )
+  @test.assert_raise(() => @time.PlainTime::of(1, 20, 30, 400).with_hour(-1))
+  @test.assert_raise(() => @time.PlainTime::of(1, 20, 30, 400).with_hour(24))
+  @test.assert_raise(() => @time.PlainTime::of(1, 20, 30, 400).with_hour(25))
 }
 
 ///|
@@ -201,12 +219,8 @@ test "with_minute" {
     @time.PlainTime::of(1, 20, 30, 400).with_minute(59),
     content="01:59:30.0000004",
   )
-  assert_true(
-    (try? @time.PlainTime::of(1, 20, 30, 400).with_minute(-1)) is Err(_),
-  )
-  assert_true(
-    (try? @time.PlainTime::of(1, 20, 30, 400).with_minute(60)) is Err(_),
-  )
+  @test.assert_raise(() => @time.PlainTime::of(1, 20, 30, 400).with_minute(-1))
+  @test.assert_raise(() => @time.PlainTime::of(1, 20, 30, 400).with_minute(60))
 }
 
 ///|
@@ -227,12 +241,8 @@ test "with_second" {
     @time.PlainTime::of(1, 20, 30, 400).with_second(59),
     content="01:20:59.0000004",
   )
-  assert_true(
-    (try? @time.PlainTime::of(1, 20, 30, 400).with_second(-1)) is Err(_),
-  )
-  assert_true(
-    (try? @time.PlainTime::of(1, 20, 30, 400).with_second(60)) is Err(_),
-  )
+  @test.assert_raise(() => @time.PlainTime::of(1, 20, 30, 400).with_second(-1))
+  @test.assert_raise(() => @time.PlainTime::of(1, 20, 30, 400).with_second(60))
 }
 
 ///|
@@ -253,13 +263,12 @@ test "with_nanosecond" {
     @time.PlainTime::of(1, 20, 30, 400).with_nanosecond(999_999_999),
     content="01:20:30.999999999",
   )
-  assert_true(
-    (try? @time.PlainTime::of(1, 20, 30, 400).with_nanosecond(-1)) is Err(_),
-  )
-  assert_true(
-    (try? @time.PlainTime::of(1, 20, 30, 400).with_nanosecond(1_000_000_000))
-    is Err(_),
-  )
+  @test.assert_raise(() => {
+    @time.PlainTime::of(1, 20, 30, 400).with_nanosecond(-1)
+  })
+  @test.assert_raise(() => {
+    @time.PlainTime::of(1, 20, 30, 400).with_nanosecond(1_000_000_000)
+  })
 }
 
 ///|
@@ -273,4 +282,38 @@ test "until" {
     time.until(@time.PlainTime::of(11, 30, 30, 1_000_000)),
     content="PT-29M-29.999S",
   )
+}
+
+///|
+test "plain_time_json_roundtrip" {
+  let time = @time.PlainTime::of(3, 4, 5, 0)
+  debug_inspect(ToJson::to_json(time), content="String(\"03:04:05\")")
+  let back : @time.PlainTime = @json.from_json(ToJson::to_json(time))
+  inspect(back, content="03:04:05")
+}
+
+///|
+test "plain_time_from_json_errors" {
+  try {
+    let _ : @time.PlainTime = @json.from_json(Json::number(1))
+    fail("expected JsonDecodeError")
+  } catch {
+    @json.JsonDecodeError((_, msg)) =>
+      inspect(
+        msg,
+        content="PlainTime::from_json: expected string representation",
+      )
+    _ => fail("unexpected error")
+  }
+  try {
+    let _ : @time.PlainTime = @json.from_json(Json::string("25:00:00"))
+    fail("expected JsonDecodeError")
+  } catch {
+    @json.JsonDecodeError((_, msg)) =>
+      inspect(
+        msg,
+        content="PlainTime::from_json: invalid plaintime string - 25:00:00",
+      )
+    _ => fail("unexpected error")
+  }
 }

@@ -14,15 +14,18 @@
 
 ///|
 fn md5test(s : String) -> String {
-  bytes_to_hex_string(@crypto.md5(@encoding.encode(UTF16, s)))
+  @crypto.bytes_to_hex_string(@crypto.md5(@encoding.encode(UTF16, s)))
 }
 
 ///|
 test "md5_simple" {
-  let hash = md5(
+  let hash = @crypto.md5(
     @encoding.encode(UTF16, "The quick brown fox jumps over the lazy dog"),
   )
-  inspect(bytes_to_hex_string(hash), content="b0986ae6ee1eefee8a4a399090126837")
+  inspect(
+    @crypto.bytes_to_hex_string(hash),
+    content="b0986ae6ee1eefee8a4a399090126837",
+  )
 }
 
 ///|
@@ -48,15 +51,46 @@ test "md5_rfc1321" { // testsuites in RFC1321
 }
 
 ///|
+test "md5 finalize_into writes at offset" {
+  let ctx = @crypto.MD5::new()
+  ctx.update(b"abc".to_fixedarray())
+  let buf = FixedArray::make(32, b'\x00')
+  buf.fill(0xaa)
+  @crypto.CryptoHasher::finalize_into(ctx, buf, offset=8)
+  inspect(
+    @crypto.bytes_to_hex_string(buf),
+    content="aaaaaaaaaaaaaaaa900150983cd24fb0d6963f7d28e17f72aaaaaaaaaaaaaaaa",
+  )
+}
+
+///|
+test "md5 finalize is idempotent and reentrant" {
+  let ctx = @crypto.MD5::new()
+  ctx.update(b"abc".to_fixedarray())
+  let first = @crypto.bytes_to_hex_string(ctx.finalize())
+  let second = @crypto.bytes_to_hex_string(ctx.finalize())
+  inspect(first, content="900150983cd24fb0d6963f7d28e17f72")
+  @test.assert_eq(first, second)
+  ctx.update(b"def".to_fixedarray())
+  inspect(
+    @crypto.bytes_to_hex_string(ctx.finalize()),
+    content="e80b5017098950fc58aad83c8c14978e",
+  )
+}
+
+///|
 test "md5_additional" { // Additional testsuites
   let hash = md5test(
     "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.",
   )
   inspect(hash, content="28a4570fd742bc88258e159f8773d9c8")
   let a = Array::make(1000, b'\x00')
-  for index = 0; index < 1000; index = index + 1 {
+  for index in 0..<1000 {
     a[index] = (index % 256).to_byte()
   }
   let hash = @crypto.md5(FixedArray::from_array(a))
-  inspect(bytes_to_hex_string(hash), content="cbecbdb0fdd5cec1e242493b6008cc79")
+  inspect(
+    @crypto.bytes_to_hex_string(hash),
+    content="cbecbdb0fdd5cec1e242493b6008cc79",
+  )
 }
