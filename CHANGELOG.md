@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Sync this fork with the upstream release compatible with MoonBit 1.0 RC.
+- Sync this fork with the upstream release compatible with MoonBit 1.0 RC. (#1)
 
 ### Fixed
 
