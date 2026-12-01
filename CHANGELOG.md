@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Sync this fork with the upstream release compatible with MoonBit 1.0 RC.
+
 ### Fixed
 
 - JSON5 strings now discard escaped line terminators, including CRLF, as line
